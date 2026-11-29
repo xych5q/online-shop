@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>好物排队购 —— 我的购物车</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 先到先得 · 线下当面交易</div>
+    </div>
+    <div class="topbar-links">
+      <span id="topbarUser" class="topbar-user"></span>
+      <a href="/admin.html" class="topbar-admin">卖家入口</a>
+    </div>
+  </div>
+
+  <!-- 购物车（J3-2 / FR-D10）：条目 = 名称 + 单价 + 数量 + 小计（G12：不显示缩略图与总计金额）；
+       售罄 / 已下架置灰标注、不能结算（G11）；勾选后可批量转收藏（FR-D11 / G14 / G15） -->
+  <div class="card">
+    <a href="/" class="back-link">‹ 返回列表</a>
+    <div class="section-title">我的购物车</div>
+    <div id="cartBody"><div class="empty">加载中…</div></div>
+    <div id="cartOps" style="display:none"></div>
+    <div class="list-note" id="cartNote">同一商品重复加入自动合并累加数量；加购阶段不校验库存，结算时统一校验。购物车不显示总计金额，金额以结算页与订单为准。</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/auth.js"></script>
+<script src="/cart.js"></script>
+</body>
+</html>
