@@ -4,13 +4,11 @@ import com.group1.onlineshop.dto.ProductCategoryUpdateRequest;
 import com.group1.onlineshop.dto.ProductPublishRequest;
 import com.group1.onlineshop.dto.ProductStockUpdateRequest;
 import com.group1.onlineshop.entity.Category;
-import com.group1.onlineshop.entity.Intent;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.ProductImage;
 import com.group1.onlineshop.entity.StockLog;
 import com.group1.onlineshop.exception.BizException;
 import com.group1.onlineshop.repository.CategoryRepository;
-import com.group1.onlineshop.repository.IntentRepository;
 import com.group1.onlineshop.repository.ProductImageRepository;
 import com.group1.onlineshop.repository.ProductRepository;
 import com.group1.onlineshop.repository.StockLogRepository;
@@ -50,17 +48,19 @@ import java.util.regex.Pattern;
  * {@link #refreshSaleStatusAfterRestore}（回补后统一判一次是否恢复在售）。
  * 三者均为 {@code Propagation.MANDATORY}：<b>不开事务</b>，事务归属订单域（G16 组内裁定），
  * 保证「订单状态变更 + 库存动作」同成同败。
+ *
+ * <p><b>迭代 3 · W3-5 退役登记</b>：按 B.1.1-2/3/8、B.1.2-4、B.1.3-3 删除旧意向队列能力——
+ * 本类原「标记交易结果 dealResult」「处置失败意向 dispose」及下架/调零库存时改写意向队列的逻辑
+ * 已删除；对应端点由 {@code SellerController} 同步下线，业务改由订单域 {@code advance} / {@code cancel} 承接。
  */
 @Service
 @RequiredArgsConstructor
 public class ProductService {
 
     private final ProductRepository productRepository;
-    private final IntentRepository intentRepository;
     private final CategoryRepository categoryRepository;
     private final ProductImageRepository productImageRepository;
     private final StockLogRepository stockLogRepository;
-    private final TradeService tradeService;
 
     /** 上传目录（application.yml: app.upload.dir = ./data/uploads） */
     @Value("${app.upload.dir}")
@@ -191,46 +191,18 @@ public class ProductService {
      * 迭代 2 的冻结机制（FROZEN + frozenBy='manual'/'auto'）整套移除，历史实现见 v0.2-iter2.1。
      */
 
-    /**
-     * 标记交易结果。
-     * 业务规则：存在进行中交易（IN_TRANSACTION 意向）才可标记 → 否则 400「当前没有进行中的交易」；
-     * result 只接受 success / fail，其他值 400「参数错误」。
-     * success：胜出意向置 SUCCESS 且 disposed=true，队列剩余全部转 FAILED 且 disposed=true，商品下架进历史（closedAt=now），所有口令码随之失效；
-     * fail：当前意向转 FAILED（disposed=false，待卖家处置）；队列有人 → 下一位自动递补进入交易（商品保持冻结）；队列无人 → 商品自动恢复在售。
+    /*
+     * W3-5 退役：标记交易结果 dealResult（B.1.2-4，订单状态推进 advance 承接）与
+     * 下架时改写意向队列的循环（B.1.1-2/3）已删除，历史实现见 tag v0.2-iter2.1。
      */
-    public Map<String, Object> dealResult(long id, String result) {
-        Product product = loadOnSaleProduct(id);
-        if (!tradeService.hasActiveDeal(product.getId())) {
-            throw new BizException("当前没有进行中的交易");
-        }
-        if (!"success".equals(result) && !"fail".equals(result)) {
-            throw new BizException("参数错误");
-        }
-        tradeService.markResult(product, result);
-        return ok();
-    }
 
     /**
      * 手动下架。
-     * 业务规则：存在进行中的交易（旧意向队列遗留流程）须先标记交易结果 → 400「交易中的商品请先标记交易结果」；
-     * 下架时该商品队列里所有排队中意向置 FAILED 且 disposed=true，待处置失败意向也全部置 disposed=true，商品置 OFF_SHELF、closedAt=now。
+     * 业务规则：商品置 OFF_SHELF、offShelfReason=MANUAL、closedAt=now；
+     * 不再改写意向队列（整套能力已按 B.1.1-2/3 退役）。
      */
     public Map<String, Object> offshelf(long id) {
         Product product = loadOnSaleProduct(id);
-        if (tradeService.hasActiveDeal(product.getId())) {
-            throw new BizException("交易中的商品请先标记交易结果");
-        }
-        for (Intent it : intentRepository
-                .findByProductIdAndStatusOrderBySubmittedAtAscIdAsc(product.getId(), Intent.Status.QUEUED)) {
-            it.setStatus(Intent.Status.FAILED);
-            it.setDisposed(true);
-            intentRepository.save(it);
-        }
-        for (Intent it : intentRepository
-                .findByProductIdAndStatusAndDisposedFalseOrderBySubmittedAtAsc(product.getId(), Intent.Status.FAILED)) {
-            it.setDisposed(true);
-            intentRepository.save(it);
-        }
         product.setStatus(Product.Status.OFF_SHELF);
         product.setOffShelfReason("MANUAL");
         product.setClosedAt(LocalDateTime.now());
@@ -267,7 +239,7 @@ public class ProductService {
      * 售罄自动下架（OFF_SHELF + offShelfReason=SOLD_OUT）允许补货；
      * 每次调整写一条 stock_log 流水（操作人、调整前后、变动量、原因）；
      * 状态联动（两态口径，FR-C4）：
-     *   - 在售且调到 0 → OFF_SHELF + offShelfReason='SOLD_OUT' + closedAt=now（售罄自动下架），队列未成交意向置 SOLD_OUT（补货不复活）；
+     *   - 在售且调到 0 → OFF_SHELF + offShelfReason='SOLD_OUT' + closedAt=now（售罄自动下架）；旧「队列意向置售罄失效」按 B.1.3-3 退役；
      *   - 售罄自动下架且调到 ≥1 → 回 ON_SALE 并清空下架痕迹（补货恢复在售）；
      * 返回 {ok:true, id, stock, status, updatedAt}。
      */
@@ -290,12 +262,6 @@ public class ProductService {
             product.setStatus(Product.Status.OFF_SHELF);
             product.setOffShelfReason("SOLD_OUT");
             product.setClosedAt(LocalDateTime.now());
-            for (Intent it : intentRepository
-                    .findByProductIdAndStatusOrderBySubmittedAtAscIdAsc(product.getId(), Intent.Status.QUEUED)) {
-                it.setStatus(Intent.Status.SOLD_OUT);
-                it.setDisposed(true);
-                intentRepository.save(it);
-            }
         } else if (after >= 1 && isSoldOutOffShelf(product)) {
             product.setStatus(Product.Status.ON_SALE);
             product.setOffShelfReason(null);
@@ -460,25 +426,10 @@ public class ProductService {
         throw new BizException("仅「已下架」商品可上架");
     }
 
-    /**
-     * 处置失败意向。
-     * 业务规则：意向不存在 → 404「意向不存在」；仅处置 FAILED 且未处置过的意向 → 否则 400「该意向无需处理」；
-     * action 只接受 void / requeue，其他值 400「参数错误」；
-     * 商品已下架时无法处置 → 400「商品已下架，无法处理」；
-     * void：仅作废（disposed=true）；requeue：生成新排队记录，沿用原口令码（不换码）、submittedAt 刷新为当前时间（排到队尾）、requeuedFrom 指向原意向。
+    /*
+     * W3-5 退役：处置失败意向 dispose（void / requeue）按 B.1.3-3 删除，
+     * 由订单取消与历史置灰（CANCELLED）承接，端点由 SellerController 同步下线。
      */
-    public Map<String, Object> dispose(long intentId, String action) {
-        Intent intent = intentRepository.findById(intentId)
-                .orElseThrow(() -> new BizException("意向不存在", 404));
-        if (intent.getStatus() != Intent.Status.FAILED || intent.isDisposed()) {
-            throw new BizException("该意向无需处理");
-        }
-        if (!"void".equals(action) && !"requeue".equals(action)) {
-            throw new BizException("参数错误");
-        }
-        tradeService.disposeFailed(intent, action);
-        return ok();
-    }
 
     /**
      * 买家侧当前商品（无鉴权）。

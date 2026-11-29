@@ -27,6 +27,11 @@ import java.util.Map;
  * <p><b>已废止端点登记</b>（L3-1，SRS FR-S4「商品只有在售与已下架两态，不提供冻结与解冻」）：
  * {@code POST /api/seller/products/{id}/freeze} 与 {@code POST /api/seller/products/{id}/unfreeze}
  * 随冻结机制整体删除，迭代 2 的历史契约见 tag {@code v0.2-iter2.1}。
+ *
+ * <p><b>W3-5 退役登记（迭代 3 挑战需求 B）</b>：
+ * {@code POST /api/seller/products/{id}/deal/result}（B.1.2-4，订单状态推进 advance 承接）与
+ * {@code POST /api/seller/intents/{id}/dispose}（B.1.3-3，订单取消与历史置灰承接）随意向队列整套删除，
+ * 历史契约见 tag {@code v0.2-iter2.1}。
  */
 @RestController
 @RequiredArgsConstructor
@@ -97,23 +102,14 @@ public class SellerController {
      * 依据 SRS FR-S4（商品只有两态，不提供冻结与解冻），L3-1 删除，详见类注释废止登记。
      */
 
-    /**
-     * 标记交易结果：入参 {result:"success"|"fail"}。
-     * success → 胜出意向成功、库存扣 1；<b>有剩余则商品继续在售</b>（成交不下架，A.1.3-4），归零才售罄下架；
-     * fail → 当前意向转失败（待处置），队列有人自动递补、队列无人商品恢复在售。
-     *
-     * <p>「队首进入交易」不提供卖家端点（裁决 C11）——首笔由买家提交成功后自动触发，其后由系统自动推进。
+    /*
+     * W3-5 退役：POST /api/seller/products/{id}/deal/result（B.1.2-4）已删除，
+     * 卖家推进改走订单域 POST /api/seller/orders/{id}/advance。
      */
-    @PostMapping("/api/seller/products/{id}/deal/result")
-    public Map<String, Object> dealResult(HttpServletRequest request, @PathVariable long id,
-                                         @RequestBody Map<String, Object> body) {
-        requireAuth(request);
-        return productService.dealResult(id, str(body.get("result")));
-    }
 
     /**
-     * 手动下架：该商品队列里所有 QUEUED 意向置 FAILED 且 disposed=true，商品置 OFF_SHELF、closedAt=now；
-     * 存在进行中交易（旧意向队列遗留流程）的商品须先标记交易结果。
+     * 手动下架：商品置 OFF_SHELF、offShelfReason=MANUAL、closedAt=now；
+     * 不再改写意向队列（B.1.1-2/3，整套能力已退役）。
      */
     @PostMapping("/api/seller/products/{id}/offshelf")
     public Map<String, Object> offshelf(HttpServletRequest request, @PathVariable long id) {
@@ -121,16 +117,10 @@ public class SellerController {
         return productService.offshelf(id);
     }
 
-    /**
-     * 处置失败意向：入参 {action:"void"|"requeue"}。
-     * void=作废；requeue=沿用原口令码重新排队（submittedAt 刷新排到队尾）。
+    /*
+     * W3-5 退役：POST /api/seller/intents/{id}/dispose（B.1.3-3）已删除，
+     * 结果态展示改由订单 CANCELLED 与历史记录承接。
      */
-    @PostMapping("/api/seller/intents/{id}/dispose")
-    public Map<String, Object> dispose(HttpServletRequest request, @PathVariable long id,
-                                       @RequestBody Map<String, Object> body) {
-        requireAuth(request);
-        return productService.dispose(id, str(body.get("action")));
-    }
 
     /**
      * 商品改挂类别：入参 ProductCategoryUpdateRequest {categoryId}（A.1.2-4）。
