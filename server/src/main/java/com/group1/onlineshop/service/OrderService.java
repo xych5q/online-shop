@@ -8,6 +8,7 @@ import com.group1.onlineshop.entity.OrderItem;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.Seller;
 import com.group1.onlineshop.exception.BizException;
+import com.group1.onlineshop.repository.BuyerRepository;
 import com.group1.onlineshop.repository.CartItemRepository;
 import com.group1.onlineshop.repository.OrderAuditLogRepository;
 import com.group1.onlineshop.repository.OrderItemRepository;
@@ -71,6 +72,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final CartItemRepository cartItemRepository;
+    private final BuyerRepository buyerRepository;
     private final ProductRepository productRepository;
     private final OrderAuditLogRepository orderAuditLogRepository;
     private final BuyerService buyerService;
@@ -358,9 +360,12 @@ public class OrderService {
                 + ThreadLocalRandom.current().nextInt(100, 1000);
     }
 
-    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余） */
+    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5） */
     private Map<String, Object> pagePayload(List<Order> orders, long total, int page) {
         List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
+        List<Long> buyerIds = orders.stream().map(Order::getBuyerId).distinct().collect(Collectors.toList());
+        Map<Long, Buyer> buyers = buyerRepository.findAllById(buyerIds).stream()
+                .collect(Collectors.toMap(Buyer::getId, Function.identity()));
         Map<Long, List<OrderItem>> itemsByOrder = orderItemRepository.findByOrderIdIn(orderIds)
                 .stream().collect(Collectors.groupingBy(OrderItem::getOrderId));
         List<Long> productIds = itemsByOrder.values().stream()
@@ -380,13 +385,17 @@ public class OrderService {
                                 "quantity", oi.getQuantity());
                     })
                     .collect(Collectors.toList());
-            return Map.<String, Object>of(
-                    "orderId", order.getId(),
-                    "orderNo", order.getOrderNo(),
-                    "status", order.getStatus().name(),
-                    "totalAmount", order.getTotalAmount(),
-                    "createdAt", order.getCreatedAt().toString(),
-                    "items", detail);
+            Buyer buyer = buyers.get(order.getBuyerId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderId", order.getId());
+            row.put("orderNo", order.getOrderNo());
+            // FR-S5「下单客户」按线框 us23 取用户名；账号已删时用空串，不让 Map.of 抛 NPE
+            row.put("buyerUsername", buyer == null ? "" : buyer.getUsername());
+            row.put("status", order.getStatus().name());
+            row.put("totalAmount", order.getTotalAmount());
+            row.put("createdAt", order.getCreatedAt().toString());
+            row.put("items", detail);
+            return row;
         }).collect(Collectors.toList());
 
         return Map.of("ok", true, "page", page, "pageSize", 10, "total", total, "items", items);

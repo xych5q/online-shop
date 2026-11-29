@@ -380,6 +380,11 @@ class OrderServiceTest {
 
         Map<String, Object> result = orderService.sellerOrders(TOKEN_S, 1, "CANCELLED");
         assertEquals(1L, result.get("total"));
+
+        // FR-S5 卖家订单列表：下单客户字段按线框 us23 返回用户名
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("items");
+        assertEquals("buyerA", rows.get(0).get("buyerUsername"));
     }
 
     // ---------- 夹具 ----------
