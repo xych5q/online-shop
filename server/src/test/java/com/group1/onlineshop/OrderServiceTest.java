@@ -368,6 +368,12 @@ class OrderServiceTest {
         String first = (String) items.get(0).get("createdAt");
         String last = (String) items.get(items.size() - 1).get("createdAt");
         assertTrue(first.compareTo(last) >= 0, "按下单时间倒序");
+
+        // SRS §5：page 越界取末页
+        Map<String, Object> beyond = orderService.myOrders(TOKEN_A, 99);
+        assertEquals(2L, beyond.get("page"));
+        assertEquals(2L, beyond.get("totalPages"));
+        assertEquals(2, ((List<?>) beyond.get("items")).size());
     }
 
     /** A-36：商家列表状态筛选。 */
@@ -385,6 +391,20 @@ class OrderServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("items");
         assertEquals("buyerA", rows.get(0).get("buyerUsername"));
+    }
+
+    /** A-36 补充：商家列表 page 越界取末页（SRS §5，与商品列表/历史一致）。 */
+    @Test
+    void 商家列表越界取末页() {
+        Long p5 = saveProduct("分页商品", "1.00", 20, Product.Status.ON_SALE, null);
+        for (int i = 0; i < 12; i++) {
+            placed(TOKEN_A, item(p5, 1));
+        }
+        Map<String, Object> result = orderService.sellerOrders(TOKEN_S, 99, null);
+        assertEquals(12L, result.get("total"));
+        assertEquals(2L, result.get("page"));
+        assertEquals(2L, result.get("totalPages"));
+        assertEquals(2, ((List<?>) result.get("items")).size());
     }
 
     // ---------- 夹具 ----------

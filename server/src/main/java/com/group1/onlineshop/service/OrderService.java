@@ -165,9 +165,11 @@ public class OrderService {
     /** 我的订单/历史：按下单时间倒序、每页 10 条（P5）；已取消保留置灰（G4），无「失败」值（B.1.1-9）。 */
     public Map<String, Object> myOrders(String token, int page) {
         Buyer buyer = buyerService.requireAuth(token);
+        long total = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(buyer.getId()).size();
+        int cur = clampPage(page, total);
         Page<Order> result = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(
-                buyer.getId(), PageRequest.of(Math.max(page, 1) - 1, 10));
-        return pagePayload(result.getContent(), result.getTotalElements(), Math.max(page, 1));
+                buyer.getId(), PageRequest.of(cur - 1, 10));
+        return pagePayload(result.getContent(), result.getTotalElements(), cur);
     }
 
     // ---------------------------------------------------------------- 买家取消 C1
@@ -192,16 +194,19 @@ public class OrderService {
     /** 商家订单列表：每页 10、下单时间倒序（P5），可选状态筛选。 */
     public Map<String, Object> sellerOrders(String token, int page, String status) {
         sellerService.requireAuth(token);
+        boolean all = status == null || status.isBlank();
+        Order.Status parsed = all ? null : parseStatus(status);
+        // SRS §5 分页口径：page 从 1 起、越界取末页，与卖家商品列表/历史一致
+        long total = all ? orderRepository.count() : orderRepository.countByStatus(parsed);
+        int cur = clampPage(page, total);
         Page<Order> result;
-        if (status == null || status.isBlank()) {
-            result = orderRepository.findAllByOrderByCreatedAtDesc(
-                    PageRequest.of(Math.max(page, 1) - 1, 10));
+        if (all) {
+            result = orderRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(cur - 1, 10));
         } else {
-            Order.Status parsed = parseStatus(status);
             result = orderRepository.findAllByStatusOrderByCreatedAtDesc(
-                    parsed, PageRequest.of(Math.max(page, 1) - 1, 10));
+                    parsed, PageRequest.of(cur - 1, 10));
         }
-        return pagePayload(result.getContent(), result.getTotalElements(), Math.max(page, 1));
+        return pagePayload(result.getContent(), result.getTotalElements(), cur);
     }
 
     /**
@@ -398,7 +403,20 @@ public class OrderService {
             return row;
         }).collect(Collectors.toList());
 
-        return Map.of("ok", true, "page", page, "pageSize", 10, "total", total, "items", items);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("ok", true);
+        payload.put("page", page);
+        payload.put("totalPages", (int) Math.max(1, (total + 9) / 10));
+        payload.put("pageSize", 10);
+        payload.put("total", total);
+        payload.put("items", items);
+        return payload;
+    }
+
+    /** 页码从 1 起、越界取末页（SRS §5 分页口径） */
+    private int clampPage(int page, long total) {
+        int last = (int) Math.max(1, (total + 9) / 10);
+        return Math.min(Math.max(page, 1), last);
     }
 
     private Order.Status parseStatus(String status) {
