@@ -35,6 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 浏览与搜索域 + 买家注册校验 HTTP 层测试（评审整改五 · L-5 补充）。
  * 覆盖：列表分页与排序、分页边界、类别筛选、关键词搜索（名称/描述）、
  * 商品详情与多图主图、富文本清洗（<script> 剥离）、注册校验（密码强度/手机二次确认/用户名唯一）。
+ *
+ * <p><b>退役登记（L3-1 / FR-S4）</b>：原「手动停售不进列表也不计总数」用例随冻结机制删除而退役，
+ * 改为「下架商品不进列表也不计总数」——两态下仅「在售」进买家列表，手动下架与售罄自动下架均不可见。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -219,25 +222,26 @@ class CatalogApiTest {
                 .andExpect(jsonPath("$.error").value("用户名已被注册"));
     }
 
-    /** 用例：裁决 C11——卖家手动停售（manual 冻结）不进列表，也不计入 total；交易中（auto）保留。 */
+    /** 用例：两态口径（L3-1）——只有「在售」进买家列表；手动下架与售罄自动下架都不展示、不计 total。 */
     @Test
-    void 手动停售不进列表也不计总数() throws Exception {
+    void 下架商品不进列表也不计总数() throws Exception {
         newProduct("在售商品", null, "描述");
-        Product auto = newProduct("交易中商品", null, "描述");
-        auto.setStatus(Product.Status.FROZEN);
-        auto.setFrozenBy("auto");
-        productRepository.save(auto);
-        Product manual = newProduct("卖家停售商品", null, "描述");
-        manual.setStatus(Product.Status.FROZEN);
-        manual.setFrozenBy("manual");
+        Product manual = newProduct("手动下架商品", null, "描述");
+        manual.setStatus(Product.Status.OFF_SHELF);
+        manual.setOffShelfReason("MANUAL");
         productRepository.save(manual);
+        Product soldOut = newProduct("售罄下架商品", null, "描述");
+        soldOut.setStatus(Product.Status.OFF_SHELF);
+        soldOut.setOffShelfReason("SOLD_OUT");
+        productRepository.save(soldOut);
 
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.totalPages").value(1))
-                .andExpect(jsonPath("$.items.length()").value(2))
-                .andExpect(jsonPath("$.items[*].name", not(hasItem("卖家停售商品"))));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[*].name", not(hasItem("手动下架商品"))))
+                .andExpect(jsonPath("$.items[*].name", not(hasItem("售罄下架商品"))));
     }
 
     // ---------- 辅助方法 ----------
