@@ -3,11 +3,9 @@ package com.group1.onlineshop;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.Order;
-import com.group1.onlineshop.entity.OrderAuditLog;
 import com.group1.onlineshop.entity.OrderItem;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.repository.BuyerRepository;
-import com.group1.onlineshop.repository.OrderAuditLogRepository;
 import com.group1.onlineshop.repository.OrderItemRepository;
 import com.group1.onlineshop.repository.OrderRepository;
 import com.group1.onlineshop.repository.ProductRepository;
@@ -61,12 +59,8 @@ class SellerHistoryOrderApiTest {
     @Autowired
     private OrderItemRepository orderItemRepository;
 
-    @Autowired
-    private OrderAuditLogRepository orderAuditLogRepository;
-
     @BeforeEach
     void cleanUp() {
-        orderAuditLogRepository.deleteAll();
         orderItemRepository.deleteAll();
         orderRepository.deleteAll();
         productRepository.deleteAll();
@@ -89,13 +83,11 @@ class SellerHistoryOrderApiTest {
         Product early = newOffShelfProduct("早成交商品", "100.00", base);
         Product late = newOffShelfProduct("晚成交商品", "200.00", base);
 
-        Order o1 = newOrder("H-1", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("200.00"), base);
+        Order o1 = newOrder("H-1", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("200.00"), base.plusHours(1));
         newItem(o1.getId(), early.getId(), 2);
-        completedAudit(o1, base.plusHours(1));
 
-        Order o2 = newOrder("H-2", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("600.00"), base);
+        Order o2 = newOrder("H-2", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("600.00"), base.plusHours(2));
         newItem(o2.getId(), late.getId(), 3);
-        completedAudit(o2, base.plusHours(2));
 
         mockMvc.perform(get("/api/seller/history").header("X-Token", login()))
                 .andExpect(status().isOk())
@@ -115,9 +107,8 @@ class SellerHistoryOrderApiTest {
         LocalDateTime base = LocalDateTime.of(2026, 11, 2, 10, 0);
         Product product = newOffShelfProduct("混合订单商品", "50.00", base);
 
-        Order done = newOrder("H-3", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("100.00"), base);
+        Order done = newOrder("H-3", buyer.getId(), Order.Status.COMPLETED, new BigDecimal("100.00"), base.plusHours(1));
         newItem(done.getId(), product.getId(), 2);
-        completedAudit(done, base.plusHours(1));
 
         Order cancelled = newOrder("H-4", buyer.getId(), Order.Status.CANCELLED, new BigDecimal("500.00"), base.plusMinutes(1));
         newItem(cancelled.getId(), product.getId(), 10);
@@ -134,9 +125,8 @@ class SellerHistoryOrderApiTest {
         Product sold = newOffShelfProduct("成交过", "10.00", base);
         newOffShelfProduct("从未成交", "20.00", base.plusMinutes(1));
 
-        Order order = newOrder("H-5", buyer.getId(), Order.Status.COMPLETED, BigDecimal.TEN, base);
+        Order order = newOrder("H-5", buyer.getId(), Order.Status.COMPLETED, BigDecimal.TEN, base.plusHours(1));
         newItem(order.getId(), sold.getId(), 1);
-        completedAudit(order, base.plusHours(1));
 
         mockMvc.perform(get("/api/seller/history").header("X-Token", login()))
                 .andExpect(jsonPath("$.items[0].name").value("成交过"))
@@ -157,11 +147,15 @@ class SellerHistoryOrderApiTest {
         Order done = newOrder("H-6", buyerA.getId(), Order.Status.COMPLETED,
                 new BigDecimal("398.00"), base.plusMinutes(1));
         newItem(done.getId(), product.getId(), 2);
-        completedAudit(done, base.plusHours(2));
 
         Order cancelled = newOrder("H-7", buyerB.getId(), Order.Status.CANCELLED,
                 new BigDecimal("199.00"), base.plusMinutes(2));
         newItem(cancelled.getId(), product.getId(), 1);
+
+        // 进行中订单不进历史档案（只收终态）
+        Order inProgress = newOrder("H-8", buyerB.getId(), Order.Status.PLACED,
+                new BigDecimal("999.00"), base.plusMinutes(3));
+        newItem(inProgress.getId(), product.getId(), 9);
 
         mockMvc.perform(get("/api/seller/history/" + product.getId()).header("X-Token", login()))
                 .andExpect(status().isOk())
@@ -172,14 +166,14 @@ class SellerHistoryOrderApiTest {
                 .andExpect(jsonPath("$.orders[0].orderNo").value("H-7"))
                 .andExpect(jsonPath("$.orders[0].buyerUsername").value("buyerB"))
                 .andExpect(jsonPath("$.orders[0].quantity").value(1))
-                .andExpect(jsonPath("$.orders[0].status").value("CANCELLED"))
-                .andExpect(jsonPath("$.orders[0].completedAt").value(nullValue()))
+                .andExpect(jsonPath("$.orders[0].result").value("已取消"))
+                .andExpect(jsonPath("$.orders[0].createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.orders[1].orderNo").value("H-6"))
                 .andExpect(jsonPath("$.orders[1].buyerUsername").value("buyerA"))
                 .andExpect(jsonPath("$.orders[1].quantity").value(2))
                 .andExpect(jsonPath("$.orders[1].unitPrice").value(199.00))
-                .andExpect(jsonPath("$.orders[1].status").value("COMPLETED"))
-                .andExpect(jsonPath("$.orders[1].completedAt").isNotEmpty())
+                .andExpect(jsonPath("$.orders[1].result").value("交易完成"))
+                .andExpect(jsonPath("$.orders[1].createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.intents").doesNotExist());
     }
 
@@ -268,19 +262,5 @@ class SellerHistoryOrderApiTest {
         item.setProductId(productId);
         item.setQuantity(quantity);
         orderItemRepository.save(item);
-    }
-
-    /** 写一条「推进到 COMPLETED」的审计日志，作为最后成交时间来源 */
-    private void completedAudit(Order order, LocalDateTime at) {
-        OrderAuditLog log = new OrderAuditLog();
-        log.setOrderId(order.getId());
-        log.setOrderNo(order.getOrderNo());
-        log.setAction(OrderAuditLog.Action.ADVANCE);
-        log.setFromStatus("PREPARED");
-        log.setToStatus("COMPLETED");
-        log.setOperatorType("SELLER");
-        log.setOperatorName("admin");
-        log.setCreatedAt(at);
-        orderAuditLogRepository.save(log);
     }
 }
