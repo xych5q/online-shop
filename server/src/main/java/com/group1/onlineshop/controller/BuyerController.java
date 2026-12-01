@@ -1,7 +1,6 @@
 package com.group1.onlineshop.controller;
 
 import com.group1.onlineshop.service.BuyerService;
-import com.group1.onlineshop.service.IntentService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,10 +28,11 @@ import java.util.Map;
  * 早期为兼容 Wiki 旧稿而同时挂载的 {@code /api/buyer/*} 单数字别名已于 2026-10-29 删除
  * （评审 PR #5 时清理，见接口设计 v2 §0.1）；调用方请统一改用复数字形。
  *
- * <p><b>本 PR 为纯增量</b>：迭代 1 的 4 个买家端点（{@code POST /api/intents} 与三个凭口令码接口）
- * 原样保留未动——按 Wiki《接口设计》v2 §0.1 / §0.2，它们的删除与迁移属<b>队列与交易域（王振涛 W-3）</b>：
- * 口令码机制整体废弃（C6 / A.2.2-9 / A.2.4-2），{@code POST /api/intents} 迁入 {@code IntentController}。
- * 涉及本文件时请 @jrdong666 审核（CODEOWNERS）。保留期间不影响本域 5 个新接口。
+ * <p><b>W3-5 退役登记（迭代 3 挑战需求 B）</b>：迭代 2 遗留的 {@code GET /api/product}
+ * （旧「当前商品」入口，原委托 {@code IntentService.activeProduct()}）随意向队列整套删除；
+ * 现由 {@code GET /api/products} 与 {@code GET /api/products/{id}} 承接。
+ * 原 {@code POST /api/intents} 及三个口令码端点按 B.1.1-2/3、C6 / A.2.2-9 / A.2.4-2 已整体退役，
+ * 历史契约见 tag {@code v0.2-iter2.1}。涉及本文件时请 @jrdong666 审核（CODEOWNERS）。
  *
  * <p>鉴权：买家 token 从请求头 {@code X-Token} 取（兼容 {@code Authorization: Bearer}），
  * 失效统一 401「未登录或登录已失效」；与卖家 token 分表校验，不混用。
@@ -42,28 +42,15 @@ import java.util.Map;
 public class BuyerController {
 
     private final BuyerService buyerService;
-    private final IntentService intentService;
 
-    /**
-     * 获取当前在售 / 交易中商品（基线遗留）。
-     *
-     * <p>迭代 2 已判定<b>废弃</b>：多商品场景下由 {@code GET /api/products} 与
-     * {@code GET /api/products/{id}} 承接（嵇宇锋 J-1，见接口设计 v2 §0.2）。
-     * 保留仅作过渡——新前端页面切换完成后可整体删除本方法。
+    /*
+     * W3-5 退役端点（按 B.1.1-2/3、B.1.1-8、C6、A.2.2-6/9、A.2.4-2 删除）：
+     *   GET  /api/product                      → GET /api/products、/api/products/{id}
+     *   POST /api/intents                      → 购物车 + 订单（POST /api/orders）
+     *   GET  /api/intents/lookup/{code}        → 口令码机制废弃（C6 / A.2.2-6）
+     *   PUT  /api/intents/lookup/{code}        → 同上（A.2.4-2）
+     *   POST /api/intents/lookup/{code}/cancel → 买家取消改走 POST /api/orders/{id}/cancel
      */
-    @GetMapping("/api/product")
-    public Map<String, Object> product() {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("product", intentService.activeProduct());
-        return result;
-    }
-
-    // W-3（王振涛）：以下 4 个基线遗留端点已删除——
-    //   POST /api/intents                     → 迁入 IntentController（登录态 + {productId}）
-    //   GET  /api/intents/lookup/{code}       → 口令码机制废弃（C6 / A.2.2-6）
-    //   PUT  /api/intents/lookup/{code}       → 同上（A.2.4-2）
-    //   POST /api/intents/lookup/{code}/cancel→ 买家无取消入口（A.2.2-9）
-    // 删除依据见接口设计 v2 §0.1，端点迁移后 IntentService 的对应方法同步移除。
 
     /**
      * 买家注册（FR-D1）。

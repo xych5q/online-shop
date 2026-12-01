@@ -8,6 +8,7 @@ import com.group1.onlineshop.entity.OrderItem;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.Seller;
 import com.group1.onlineshop.exception.BizException;
+import com.group1.onlineshop.repository.BuyerRepository;
 import com.group1.onlineshop.repository.CartItemRepository;
 import com.group1.onlineshop.repository.OrderAuditLogRepository;
 import com.group1.onlineshop.repository.OrderItemRepository;
@@ -71,6 +72,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final CartItemRepository cartItemRepository;
+    private final BuyerRepository buyerRepository;
     private final ProductRepository productRepository;
     private final OrderAuditLogRepository orderAuditLogRepository;
     private final BuyerService buyerService;
@@ -163,9 +165,11 @@ public class OrderService {
     /** 我的订单/历史：按下单时间倒序、每页 10 条（P5）；已取消保留置灰（G4），无「失败」值（B.1.1-9）。 */
     public Map<String, Object> myOrders(String token, int page) {
         Buyer buyer = buyerService.requireAuth(token);
+        long total = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(buyer.getId()).size();
+        int cur = clampPage(page, total);
         Page<Order> result = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(
-                buyer.getId(), PageRequest.of(Math.max(page, 1) - 1, 10));
-        return pagePayload(result.getContent(), result.getTotalElements(), Math.max(page, 1));
+                buyer.getId(), PageRequest.of(cur - 1, 10));
+        return pagePayload(result.getContent(), result.getTotalElements(), cur);
     }
 
     // ---------------------------------------------------------------- 买家取消 C1
@@ -190,16 +194,19 @@ public class OrderService {
     /** 商家订单列表：每页 10、下单时间倒序（P5），可选状态筛选。 */
     public Map<String, Object> sellerOrders(String token, int page, String status) {
         sellerService.requireAuth(token);
+        boolean all = status == null || status.isBlank();
+        Order.Status parsed = all ? null : parseStatus(status);
+        // SRS §5 分页口径：page 从 1 起、越界取末页，与卖家商品列表/历史一致
+        long total = all ? orderRepository.count() : orderRepository.countByStatus(parsed);
+        int cur = clampPage(page, total);
         Page<Order> result;
-        if (status == null || status.isBlank()) {
-            result = orderRepository.findAllByOrderByCreatedAtDesc(
-                    PageRequest.of(Math.max(page, 1) - 1, 10));
+        if (all) {
+            result = orderRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(cur - 1, 10));
         } else {
-            Order.Status parsed = parseStatus(status);
             result = orderRepository.findAllByStatusOrderByCreatedAtDesc(
-                    parsed, PageRequest.of(Math.max(page, 1) - 1, 10));
+                    parsed, PageRequest.of(cur - 1, 10));
         }
-        return pagePayload(result.getContent(), result.getTotalElements(), Math.max(page, 1));
+        return pagePayload(result.getContent(), result.getTotalElements(), cur);
     }
 
     /**
@@ -358,9 +365,12 @@ public class OrderService {
                 + ThreadLocalRandom.current().nextInt(100, 1000);
     }
 
-    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余） */
+    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5） */
     private Map<String, Object> pagePayload(List<Order> orders, long total, int page) {
         List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
+        List<Long> buyerIds = orders.stream().map(Order::getBuyerId).distinct().collect(Collectors.toList());
+        Map<Long, Buyer> buyers = buyerRepository.findAllById(buyerIds).stream()
+                .collect(Collectors.toMap(Buyer::getId, Function.identity()));
         Map<Long, List<OrderItem>> itemsByOrder = orderItemRepository.findByOrderIdIn(orderIds)
                 .stream().collect(Collectors.groupingBy(OrderItem::getOrderId));
         List<Long> productIds = itemsByOrder.values().stream()
@@ -380,16 +390,33 @@ public class OrderService {
                                 "quantity", oi.getQuantity());
                     })
                     .collect(Collectors.toList());
-            return Map.<String, Object>of(
-                    "orderId", order.getId(),
-                    "orderNo", order.getOrderNo(),
-                    "status", order.getStatus().name(),
-                    "totalAmount", order.getTotalAmount(),
-                    "createdAt", order.getCreatedAt().toString(),
-                    "items", detail);
+            Buyer buyer = buyers.get(order.getBuyerId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderId", order.getId());
+            row.put("orderNo", order.getOrderNo());
+            // FR-S5「下单客户」按线框 us23 取用户名；账号已删时用空串，不让 Map.of 抛 NPE
+            row.put("buyerUsername", buyer == null ? "" : buyer.getUsername());
+            row.put("status", order.getStatus().name());
+            row.put("totalAmount", order.getTotalAmount());
+            row.put("createdAt", order.getCreatedAt().toString());
+            row.put("items", detail);
+            return row;
         }).collect(Collectors.toList());
 
-        return Map.of("ok", true, "page", page, "pageSize", 10, "total", total, "items", items);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("ok", true);
+        payload.put("page", page);
+        payload.put("totalPages", (int) Math.max(1, (total + 9) / 10));
+        payload.put("pageSize", 10);
+        payload.put("total", total);
+        payload.put("items", items);
+        return payload;
+    }
+
+    /** 页码从 1 起、越界取末页（SRS §5 分页口径） */
+    private int clampPage(int page, long total) {
+        int last = (int) Math.max(1, (total + 9) / 10);
+        return Math.min(Math.max(page, 1), last);
     }
 
     private Order.Status parseStatus(String status) {
