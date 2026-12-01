@@ -485,31 +485,27 @@ function renderDetail() {
 
   let dealInfo = '';
   if (d.currentDeal) {
+    /* 迭代 3（需求 B）：订单取代排队，「标记交易成功 / 失败」按钮已删（SRS B.1.1）；
+       遗留意向数据仅作历史展示，交易推进一律走「订单管理」标签页 */
     dealInfo = `
       <div class="deal-banner">
-        🤝 当前交易对象（队首）：${esc(d.currentDeal.username || d.currentDeal.name || '—')} · ${esc(d.currentDeal.phone || '—')}
+        🤝 历史交易对象（队首）：${esc(d.currentDeal.username || d.currentDeal.name || '—')} · ${esc(d.currentDeal.phone || '—')}
         　<span class="muted">意向提交于 ${fmtTime(d.currentDeal.submittedAt)}</span>
       </div>
-      <div class="actions">
-        <button class="btn btn-primary" id="markSuccess">✅ 标记交易成功（扣 1 件，有剩继续卖）</button>
-        <button class="btn btn-danger" id="markFail">❌ 标记交易失败（自动递补）</button>
-      </div>
-      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">提示：交易标记后不可回退，请线下确认后再操作。</div>
+      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">迭代 3 起交易通过「订单管理」推进状态，本条意向为迭代 2 遗留数据，仅作展示。</div>
     `;
   } else if (p.status === 'on_sale') {
     dealInfo = `
       <div class="actions">
-        <button class="btn btn-outline" id="freezeBtn">手动冻结</button>
         <button class="btn btn-ghost" id="offshelfBtn">手动下架</button>
       </div>
-      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">买家提交意向后，系统自动与队首进入交易，无需手动操作。</div>
+      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">买家通过购物车下单后，订单状态在「订单管理」中推进。</div>
     `;
   } else if (p.status === 'frozen' && p.frozenBy !== 'auto') {
-    // manual（卖家暂停接单），以及 frozenBy 未下发时的降级：都按手动冻结处理，
-    // 因为这个分支只在「没有交易中意向」时才会到达（有交易中意向走上面的 currentDeal 分支）
+    /* 「手动冻结 / 解冻」已按 SRS 迭代 3 删除（冻结能力废止，商品两态：在售 / 已下架）；
+       迭代 2 遗留的冻结数据只保留「手动下架」出口 */
     dealInfo = `
       <div class="actions">
-        <button class="btn btn-primary" id="unfreezeBtn">手动解冻（恢复在售）</button>
         <button class="btn btn-ghost" id="offshelfBtn">手动下架</button>
       </div>
     `;
@@ -582,26 +578,15 @@ function renderDetail() {
   }
 
   const bind = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
-  bind('#freezeBtn', async () => {
-    if (!confirm('确认手动冻结商品？冻结期间不接收新意向，已排队买家保留。')) return;
-    await act(`/api/seller/products/${p.id}/freeze`, {}, '商品已手动冻结');
-  });
-  bind('#unfreezeBtn', () => act(`/api/seller/products/${p.id}/unfreeze`, {}, '商品已恢复在售'));
+  /* 「手动冻结 / 解冻」「标记交易成功 / 失败」按钮已删（迭代 3 · 需求 B：
+     冻结能力废止、订单取代排队；对应后端能力删除由商品侧登记） */
   bind('#offshelfBtn', async () => {
     if (!confirm('确认手动下架？下架后商品进入历史，队列中意向全部转为失败，不可恢复。')) return;
     await act(`/api/seller/products/${p.id}/offshelf`, {}, '商品已下架');
   });
   bind('#onshelfBtn', async () => {
-    if (!confirm('确认重新上架？上架后回到在售列表，可继续接受买家意向。')) return;
+    if (!confirm('确认重新上架？上架后回到在售列表，可继续接受买家下单。')) return;
     await act(`/api/seller/products/${p.id}/onshelf`, {}, '商品已重新上架');
-  });
-  bind('#markSuccess', async () => {
-    if (!confirm('确认交易成功？扣减 1 件库存，库存归零则转售罄并下架，队列剩余意向自动转为失败。')) return;
-    await act(`/api/seller/products/${p.id}/deal/result`, { result: 'success' }, '交易成功');
-  });
-  bind('#markFail', async () => {
-    if (!confirm('确认交易失败？商品将自动恢复，下一位排队买家自动递补进入交易。')) return;
-    await act(`/api/seller/products/${p.id}/deal/result`, { result: 'fail' }, '交易失败，已自动递补');
   });
 
   // 意向队列
@@ -1327,8 +1312,243 @@ async function changePassword() {
   }
 }
 
+/* ---------- 订单管理（J3-5 · 迭代 3 · 需求 B，接口 W3-3 已就绪） ----------
+   GET  /api/seller/orders?page=&status=     商家订单列表（每页 10、倒序，P5）
+   POST /api/seller/orders/{id}/advance      五状态单向逐级推进（不可跳级不可回退，B.1.1-6）
+   POST /api/seller/orders/{id}/cancel       商家单笔取消（前四态可取消，含开始发货）
+   POST /api/seller/orders/batch-cancel      批量取消 {orderIds:[..]}（G5：单接口单事务、
+                                             全部可取消才执行；任一不可取消 → 整批不执行，
+                                             400 + failed[{orderId,reason}]，状态与库存不变） */
+const ORDER_STATUS_META = {
+  PLACED:    { label: '客户下单', cls: 'st-placed' },
+  CONFIRMED: { label: '商家确认', cls: 'st-confirmed' },
+  PREPARED:  { label: '备货完成', cls: 'st-prepared' },
+  SHIPPING:  { label: '开始发货', cls: 'st-shipping' },
+  COMPLETED: { label: '交易完成', cls: 'st-completed' },
+  CANCELLED: { label: '已取消',   cls: 'st-cancelled' },
+};
+/* 商家可取消窗口：交易完成前的全部状态，含开始发货（批量裁定口径 #2） */
+const SELLER_CANCELLABLE = ['PLACED', 'CONFIRMED', 'PREPARED', 'SHIPPING'];
+/* 推进链（与 OrderService.ADVANCE_CHAIN 一致）：显示「推进到 ××」的目标状态 */
+const NEXT_STATUS = { PLACED: 'CONFIRMED', CONFIRMED: 'PREPARED', PREPARED: 'SHIPPING', SHIPPING: 'COMPLETED' };
+
+const orderList = { page: 1, status: '', items: [], total: 0 };
+
+async function loadOrders(force) {
+  try {
+    const q = `?page=${orderList.page}${orderList.status ? `&status=${orderList.status}` : ''}`;
+    const data = await api('/api/seller/orders' + q);
+    orderList.page = data.page;
+    orderList.total = data.total;
+    orderList.items = data.items || [];
+    renderOrders();
+  } catch (e) {
+    $('#ordersCard').innerHTML = `<h2>订单管理</h2><div class="empty" style="padding:18px">${esc(e.message)}</div>`;
+  }
+}
+
+const FAIL_REASON_TEXT = {
+  NOT_FOUND: '订单不存在',
+  DUPLICATE: '重复提交',
+  COMPLETED: '交易已完成，不可取消',
+  CANCELLED: '订单已取消',
+};
+
+function renderOrders() {
+  const card = $('#ordersCard');
+  const totalPages = Math.max(Math.ceil(orderList.total / 10), 1);
+  const statusOptions = Object.keys(ORDER_STATUS_META)
+    .map((s) => `<option value="${s}" ${orderList.status === s ? 'selected' : ''}>${ORDER_STATUS_META[s].label}</option>`)
+    .join('');
+
+  if (!orderList.items.length) {
+    card.innerHTML = `
+      <h2>订单管理 <span class="muted">状态推进与取消；可批量取消未完成订单</span></h2>
+      <div class="order-filter">
+        状态筛选
+        <select id="orderStatusFilter">
+          <option value="" ${orderList.status ? '' : 'selected'}>全部</option>
+          ${statusOptions}
+        </select>
+      </div>
+      <div class="empty" style="padding:18px">${orderList.status ? '该状态下暂无订单' : '还没有订单'}</div>
+      <div class="pager">
+        <span>共 ${orderList.total} 单 · 第 ${orderList.page} / ${totalPages} 页</span>
+        <button class="btn btn-ghost btn-sm" id="oPrev" ${orderList.page <= 1 ? 'disabled' : ''}>上一页</button>
+        <button class="btn btn-ghost btn-sm" id="oNext" ${orderList.page >= totalPages ? 'disabled' : ''}>下一页</button>
+      </div>
+    `;
+    bindOrderPager();
+    return;
+  }
+
+  card.innerHTML = `
+    <h2>订单管理 <span class="muted">状态单向推进 · 交易完成前（含开始发货）可取消 · 支持批量取消</span></h2>
+    <div class="order-filter">
+      状态筛选
+      <select id="orderStatusFilter">
+        <option value="" ${orderList.status ? '' : 'selected'}>全部</option>
+        ${statusOptions}
+      </select>
+    </div>
+    <div class="batch-bar" id="batchBar">
+      <label class="cart-all"><input type="checkbox" id="ckAllOrders"> 全选本页可取消订单</label>
+      <span class="muted" id="selCount">已勾选 0 单</span>
+      <span style="flex:1"></span>
+      <button type="button" class="btn btn-danger btn-sm" id="batchCancelBtn" disabled>批量取消选中订单</button>
+    </div>
+    <table class="table">
+      <thead><tr>
+        <th style="width:34px"></th><th>订单号</th><th>商品明细</th><th>金额</th><th>下单时间</th><th>状态</th><th>操作</th>
+      </tr></thead>
+      <tbody>
+        ${orderList.items.map((o) => {
+          const cancellable = SELLER_CANCELLABLE.includes(o.status);
+          const next = NEXT_STATUS[o.status];
+          const meta = ORDER_STATUS_META[o.status] || { label: o.status, cls: 'st-placed' };
+          return `<tr class="${o.status === 'CANCELLED' ? 'row-locked' : ''}" data-oid="${esc(o.orderId)}">
+            <td><input type="checkbox" class="order-ck" data-oid="${esc(o.orderId)}" ${cancellable ? '' : 'disabled'}></td>
+            <td class="order-no-cell">${esc(o.orderNo)}</td>
+            <td class="order-items-cell">${(o.items || []).map((it) =>
+              `<div>${esc(it.productName || ('商品 #' + it.productId))} × ${esc(it.quantity)}</div>`).join('')}</td>
+            <td>￥${fmtPrice(o.totalAmount)}</td>
+            <td>${fmtTime(o.createdAt)}</td>
+            <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span></td>
+            <td style="white-space:nowrap">
+              ${next ? `<button class="btn btn-primary btn-sm" data-advance="${esc(o.orderId)}">推进到${ORDER_STATUS_META[next].label}</button>` : ''}
+              ${cancellable ? `<button class="btn btn-ghost btn-sm" data-cancel="${esc(o.orderId)}">取消</button>` : ''}
+              ${!next && !cancellable ? '<span class="muted">—</span>' : ''}
+            </td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <div class="pager">
+      <span>共 ${orderList.total} 单 · 第 ${orderList.page} / ${totalPages} 页</span>
+      <button class="btn btn-ghost btn-sm" id="oPrev" ${orderList.page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn btn-ghost btn-sm" id="oNext" ${orderList.page >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>
+  `;
+  bindOrderPager();
+  bindOrderRowActions();
+}
+
+function bindOrderPager() {
+  const sel = $('#orderStatusFilter');
+  if (sel) sel.addEventListener('change', () => {
+    orderList.status = sel.value;
+    orderList.page = 1;
+    loadOrders();
+  });
+  const prev = $('#oPrev');
+  const next = $('#oNext');
+  if (prev) prev.addEventListener('click', () => { orderList.page--; loadOrders(); });
+  if (next) next.addEventListener('click', () => { orderList.page++; loadOrders(); });
+}
+
+function selectedOrderIds() {
+  return Array.from(document.querySelectorAll('#ordersCard .order-ck:checked'))
+    .map((ck) => Number(ck.dataset.oid));
+}
+
+function updateBatchBar() {
+  const n = selectedOrderIds().length;
+  const cnt = $('#selCount');
+  const btn = $('#batchCancelBtn');
+  if (cnt) cnt.textContent = `已勾选 ${n} 单`;
+  if (btn) btn.disabled = !n;
+}
+
+function bindOrderRowActions() {
+  const card = $('#ordersCard');
+  card.querySelectorAll('.order-ck').forEach((ck) => ck.addEventListener('change', updateBatchBar));
+  const all = $('#ckAllOrders');
+  if (all) all.addEventListener('change', () => {
+    card.querySelectorAll('.order-ck').forEach((ck) => {
+      if (!ck.disabled) ck.checked = all.checked;
+    });
+    updateBatchBar();
+  });
+  card.querySelectorAll('[data-advance]').forEach((b) =>
+    b.addEventListener('click', () => advanceOrder(Number(b.dataset.advance)))
+  );
+  card.querySelectorAll('[data-cancel]').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cancelOneOrder(Number(b.dataset.cancel));
+    })
+  );
+  const batchBtn = $('#batchCancelBtn');
+  if (batchBtn) batchBtn.addEventListener('click', batchCancelOrders);
+}
+
+/** 推进（A1~A4）：单向逐级、不可跳级不可回退；推进不改库存 */
+async function advanceOrder(orderId) {
+  if (!confirm('确认推进该订单到下一状态？状态推进不可回退。')) return;
+  try {
+    const data = await api(`/api/seller/orders/${orderId}/advance`, { method: 'POST', body: {} });
+    toast(`已推进到「${(ORDER_STATUS_META[data.status] || {}).label || data.status}」`, 'ok');
+    loadOrders();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+/** 商家单笔取消（C2）：交易完成前均可、含开始发货；买家侧不展示取消理由（G3） */
+async function cancelOneOrder(orderId) {
+  if (!confirm('确认取消该订单？取消后整单作废、商品回补库存，此操作不可恢复。')) return;
+  try {
+    await api(`/api/seller/orders/${orderId}/cancel`, { method: 'POST', body: {} });
+    toast('订单已取消，库存已回补', 'ok');
+    loadOrders();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+/**
+ * 批量取消（C3 / G5）：失败时后端返回 400 + {ok:false, failed:[{orderId,reason}]}，
+ * api() 通用包装拿不到失败清单，这里单独 fetch 解析，并把失败清单写进页面提示。
+ */
+async function batchCancelOrders() {
+  const ids = selectedOrderIds();
+  if (!ids.length) return;
+  if (!confirm(`确认批量取消选中的 ${ids.length} 笔订单？\n整批一次执行：任一订单不可取消则整批不执行、状态与库存都不变。`)) return;
+  const btn = $('#batchCancelBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/seller/orders/batch-cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': token },
+      body: JSON.stringify({ orderIds: ids }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      const n = (data.cancelled || []).length;
+      toast(`已批量取消 ${n} 笔订单，库存已回补`, 'ok');
+      loadOrders();
+      return;
+    }
+    /* 整批拦截（G5 口径 #2）：列出失败清单，订单状态与库存不变 */
+    const failed = data.failed || [];
+    const lines = failed.map((f) =>
+      `<li>#${f.orderId}：${esc(FAIL_REASON_TEXT[f.reason] || f.reason || '不可取消')}</li>`).join('');
+    $('#ordersCard').insertAdjacentHTML('afterbegin', `
+      <div class="block-banner">
+        <b>整批未执行。</b>${failed.length} 笔订单存在不可取消项（订单状态与库存均未变化）：
+        <ul>${lines}</ul>
+        请取消勾选这些订单后重试。
+      </div>
+    `);
+    btn.disabled = false;
+  } catch (e) {
+    toast(e.message || '批量取消失败', 'err');
+    btn.disabled = false;
+  }
+}
+
 /* ---------- Tab 切换 & 事件 ---------- */
-const TABS = ['current', 'categories', 'customers', 'history'];
+const TABS = ['current', 'orders', 'categories', 'customers', 'history'];
 let currentTab = 'current';
 
 function switchTab(name) {
@@ -1340,6 +1560,7 @@ function switchTab(name) {
     if (el) el.style.display = t === name ? '' : 'none';
   });
   if (name === 'current') loadProducts(false);
+  if (name === 'orders') loadOrders();
   if (name === 'history') loadHistory();
   if (name === 'categories') loadCategoryTree();
   if (name === 'customers') loadCustomers();

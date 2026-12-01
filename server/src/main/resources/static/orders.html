@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>好物排队购 —— 我的订单</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 先到先得 · 线下当面交易</div>
+    </div>
+    <div class="topbar-links">
+      <span id="topbarUser" class="topbar-user"></span>
+      <a href="/admin.html" class="topbar-admin">卖家入口</a>
+    </div>
+  </div>
+
+  <!-- 我的订单（J3-4 / US-22）：状态机 v3 六值（2026-11-18 组会裁决：PLACED/CONFIRMED/PREPARED/SHIPPING/COMPLETED/CANCELLED）；
+       已取消保留并置灰（G4）；每页 10 条、下单时间倒序（P5）；
+       买家取消窗口 = 前三态（B.1.2-2），开始发货后不可取消 -->
+  <div class="card">
+    <a href="/" class="back-link">‹ 返回列表</a>
+    <div class="section-title">我的订单</div>
+    <div id="ordersBody"><div class="empty">加载中…</div></div>
+    <div class="pager" id="pager"></div>
+    <div class="list-note" id="ordersNote">按下单时间倒序，每页 10 条。已取消订单保留并置灰；交易完成前的「客户下单 / 商家确认 / 备货完成」三个状态可以取消，开始发货后不可再取消（取消失效提示以服务端复核为准）。</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/auth.js"></script>
+<script src="/orders.js"></script>
+</body>
+</html>
