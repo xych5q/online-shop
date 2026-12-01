@@ -32,6 +32,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 买家端接口与部分卖家端接口的 HTTP 层测试（课程 16 组用例中的第 1~11 组）。
  * 用 MockMvc 走真实 Spring MVC 链路，统一异常返回经 GlobalExceptionHandler 后断言。
  * 卖家端接口用例（1~5、12）依赖王振涛的 SellerController，其已随仓库推送，故直接启用。
+ *
+ * <p><b>迭代 3 退役登记（W3-5，林初俊 L3-7 同步）</b>：
+ * 原用例 6/7/8（提交意向、未登录/商品不存在）随「意向与队列整套删除」退役；
+ * 「/api/product 价格序列化」断言随基线端点删除退役，价格两位小数改由 `/api/products` 断言。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -108,11 +112,6 @@ class BuyerApiTest {
         // 数据库：价格必须为 19.90（两位小数）
         Product saved = productRepository.findAll().get(0);
         assertEquals(0, new BigDecimal("19.90").compareTo(saved.getPrice()));
-        // 接口（迭代一验收点，保留不动）：/api/product 序列化出的价格为 19.90
-        mockMvc.perform(get("/api/product"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.product.price").value(19.9))
-                .andExpect(content().string(containsString("\"price\":19.90")));
         // 接口（迭代二契约，追加）：商品列表序列化出的价格同样为 19.90
         mockMvc.perform(get("/api/products").param("page", "1").param("size", "12"))
                 .andExpect(status().isOk())
@@ -128,47 +127,6 @@ class BuyerApiTest {
         publish(token, "商品B", "29.9")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ok").value(true));
-    }
-
-    /** 用例 6（迭代2 · FR-D3 / W-3）：未登录提交意向返回 401「未登录或登录已失效」，不存在匿名通道。 */
-    @Test
-    void 未登录提交意向返回401() throws Exception {
-        mockMvc.perform(post("/api/intents")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":1}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").value("未登录或登录已失效"));
-    }
-
-    /** 用例 7（迭代2 · W-3）：买家登录态提交意向成功，只回 intent 四字段，不回口令码、不回位次（C6 / A.2.2-6）。 */
-    @Test
-    void 登录态提交意向成功且不含口令码() throws Exception {
-        Product product = createOnSaleProduct();
-        String buyerToken = registerBuyer("buyer01");
-        mockMvc.perform(post("/api/intents")
-                        .header("X-Token", buyerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":" + product.getId() + "}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.intent.intentId").exists())
-                .andExpect(jsonPath("$.intent.productId").value(product.getId()))
-                // 裁决 C11：首笔提交即自动进入交易，不是排队中
-                .andExpect(jsonPath("$.intent.status").value("in_transaction"))
-                .andExpect(jsonPath("$.intent.submittedAt").exists())
-                .andExpect(jsonPath("$.intent.code").doesNotExist())
-                .andExpect(jsonPath("$.intent.position").doesNotExist());
-    }
-
-    /** 用例 8（迭代2 · W-3）：商品不存在提交意向返回 400「商品不存在」（多商品场景必须指定 productId）。 */
-    @Test
-    void 商品不存在时提交意向返回400() throws Exception {
-        String buyerToken = registerBuyer("buyer02");
-        mockMvc.perform(post("/api/intents")
-                        .header("X-Token", buyerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":999999}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("商品不存在"));
     }
 
     /** 登录卖家账号（admin / seller123，DataInitializer 首次启动创建），返回 token */
