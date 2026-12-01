@@ -77,7 +77,8 @@ class OrderServiceTest {
         stockLogRepository.deleteAll();
         productRepository.deleteAll();
         buyerRepository.deleteAll();
-        sellerRepository.deleteAll();
+        // 测试隔离：不删除 DataInitializer 创建的 admin 账号——
+        // 其他测试类依赖 admin/seller123 走 HTTP 登录，删掉会导致整批 401（L3-7 全量运行实测）。
 
         Buyer a = new Buyer();
         a.setUsername("buyerA");
@@ -93,9 +94,13 @@ class OrderServiceTest {
         b.setToken(TOKEN_B);
         buyerB = buyerRepository.save(b).getId();
 
-        Seller seller = new Seller();
+        // 复用已存在的 admin（保留 seller123 的密码哈希），只刷新本测试用的 token；
+        // 仅当账号不存在时才新建（此时 DataInitializer 未跑到的极端场景）。
+        Seller seller = sellerRepository.findByUsername("admin").orElseGet(Seller::new);
         seller.setUsername("admin");
-        seller.setPasswordHash("x");
+        if (seller.getPasswordHash() == null) {
+            seller.setPasswordHash("x");
+        }
         seller.setToken(TOKEN_S);
         sellerRepository.save(seller);
 
