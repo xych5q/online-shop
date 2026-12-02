@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p><b>迭代 3 退役登记</b>：
  * ①「冻结来源三态」用例随冻结机制删除而退役（FR-S4 / L3-1），替代为「列表下架原因三态」；
  * ②售罄独立态断言改为「已下架 + offShelfReason=SOLD_OUT」（FR-C4 / L3-1）；
- * ③意向处置 / 意向计数相关用例待 W3-5「意向与队列整套删除」合并后退役，本类暂保留。
+ * ③意向处置（原用例 26）与意向计数（原用例 24）已随 W3-5「意向与队列整套删除」退役。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -485,18 +485,6 @@ class SellerAdminApiTest {
                 .andExpect(jsonPath("$.error").value("未登录或登录已失效"));
     }
 
-    /** 用例 24：计数语义——pendingCount 只算 QUEUED，inTransaction 反映进行中交易。 */
-    @Test
-    void 商品列表排队与交易计数() throws Exception {
-        Product product = publishViaApi("计数商品", 5);
-        newIntent(product.getId(), Intent.Status.IN_TRANSACTION);   // 一笔进行中交易
-        newIntent(product.getId(), Intent.Status.QUEUED);           // 一个排队买家
-        mockMvc.perform(get("/api/seller/products").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].pendingCount").value(1))
-                .andExpect(jsonPath("$.items[0].inTransaction").value(true));
-    }
-
     /** 用例 25：路径存在但方法不支持返回 405「请求方法不支持」，不再落 500 兜底。 */
     @Test
     void 方法不支持返回405() throws Exception {
@@ -504,27 +492,6 @@ class SellerAdminApiTest {
         mockMvc.perform(get("/api/seller/categories").header("X-Token", login()))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.error").value("请求方法不支持"));
-    }
-
-    /** 用例 26（评审断言）：失败意向处置标记——提交一笔失败交易后 disposed=false，作废处置后再查变 true。 */
-    @Test
-    void 失败意向处置标记翻转() throws Exception {
-        Product product = publishViaApi("失败商品", 5);
-        Intent intent = newIntent(product.getId(), Intent.Status.FAILED);
-
-        mockMvc.perform(get("/api/seller/products/" + product.getId() + "/intents").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].disposed").value(false));
-
-        mockMvc.perform(post("/api/seller/intents/" + intent.getId() + "/dispose")
-                        .header("X-Token", login())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"action\":\"void\"}"))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/seller/products/" + product.getId() + "/intents").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].disposed").value(true));
     }
 
     /** 用例 27（评审验收）：图片超 9 张被拒——400，文案含「9」。 */
@@ -643,15 +610,6 @@ class SellerAdminApiTest {
                 .orElseThrow();
     }
 
-    /** 直接落库一条意向（计数语义夹具：QUEUED 计入 pendingCount，IN_TRANSACTION 计入 inTransaction） */
-    private Intent newIntent(Long productId, Intent.Status status) {
-        Intent intent = new Intent();
-        intent.setProductId(productId);
-        intent.setName("测试买家");
-        intent.setPhone("13800000000");
-        intent.setStatus(status);
-        return intentRepository.save(intent);
-    }
 
     /** 在夹具一级类别下新建一个二级类别 */
     private Category newChild(String name) {

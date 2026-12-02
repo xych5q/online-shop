@@ -4,6 +4,7 @@ import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.CartItem;
 import com.group1.onlineshop.entity.Order;
 import com.group1.onlineshop.entity.OrderAuditLog;
+import com.group1.onlineshop.entity.OrderItem;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.Seller;
 import com.group1.onlineshop.exception.BizException;
@@ -24,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -359,8 +361,9 @@ class OrderServiceTest {
     @Test
     void 我的订单分页每页十条() {
         Long p5 = saveProduct("分页商品", "1.00", 20, Product.Status.ON_SALE, null);
+        LocalDateTime base = LocalDateTime.now().minusHours(1);
         for (int i = 0; i < 12; i++) {
-            placed(TOKEN_A, item(p5, 1));
+            savePlacedOrder("TEST-MY-" + i, buyerA, p5, base.plusMinutes(i));
         }
         Map<String, Object> page1 = orderService.myOrders(TOKEN_A, 1);
         assertEquals(12L, page1.get("total"));
@@ -376,8 +379,8 @@ class OrderServiceTest {
 
         // SRS §5：page 越界取末页
         Map<String, Object> beyond = orderService.myOrders(TOKEN_A, 99);
-        assertEquals(2L, beyond.get("page"));
-        assertEquals(2L, beyond.get("totalPages"));
+        assertEquals(2, ((Number) beyond.get("page")).intValue());
+        assertEquals(2, ((Number) beyond.get("totalPages")).intValue());
         assertEquals(2, ((List<?>) beyond.get("items")).size());
     }
 
@@ -402,13 +405,14 @@ class OrderServiceTest {
     @Test
     void 商家列表越界取末页() {
         Long p5 = saveProduct("分页商品", "1.00", 20, Product.Status.ON_SALE, null);
+        LocalDateTime base = LocalDateTime.now().minusHours(1);
         for (int i = 0; i < 12; i++) {
-            placed(TOKEN_A, item(p5, 1));
+            savePlacedOrder("TEST-SELLER-" + i, buyerA, p5, base.plusMinutes(i));
         }
         Map<String, Object> result = orderService.sellerOrders(TOKEN_S, 99, null);
         assertEquals(12L, result.get("total"));
-        assertEquals(2L, result.get("page"));
-        assertEquals(2L, result.get("totalPages"));
+        assertEquals(2, ((Number) result.get("page")).intValue());
+        assertEquals(2, ((Number) result.get("totalPages")).intValue());
         assertEquals(2, ((List<?>) result.get("items")).size());
     }
 
@@ -443,6 +447,27 @@ class OrderServiceTest {
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> items(Map<String, Object>... entries) {
         return List.of(entries);
+    }
+
+    /**
+     * 直接落库一笔 PLACED 订单（分页用例专用）。
+     * 避免连续调用 placeOrder 时订单号「毫秒时间戳 + 3 位随机数」偶发碰撞导致唯一键冲突。
+     */
+    private long savePlacedOrder(String orderNo, Long buyerId, Long productId, LocalDateTime createdAt) {
+        Order order = new Order();
+        order.setOrderNo(orderNo);
+        order.setBuyerId(buyerId);
+        order.setLocation("食堂");
+        order.setTotalAmount(BigDecimal.ONE);
+        order.setStatus(Order.Status.PLACED);
+        order.setCreatedAt(createdAt);
+        orderRepository.save(order);
+        OrderItem item = new OrderItem();
+        item.setOrderId(order.getId());
+        item.setProductId(productId);
+        item.setQuantity(1);
+        orderItemRepository.save(item);
+        return order.getId();
     }
 
     /** 造一笔已下单订单，返回订单号 */
