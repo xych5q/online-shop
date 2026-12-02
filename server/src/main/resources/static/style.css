@@ -83,6 +83,7 @@ body {
 .badge.cancelled { background: #eceff5; color: var(--text-2); }
 .badge.queued { background: #e7edfd; color: var(--primary); }
 .badge.deal { background: #fdf0dd; color: #b26a00; }
+.badge.soldout { background: #fdeaea; color: var(--danger); }
 
 /* ---------- 按钮 ---------- */
 .btn {
@@ -427,6 +428,14 @@ body {
 .pcard .pcard-badge { display: flex; }
 .pcard .pcard-badge .badge { font-size: 11px; padding: 2px 7px; }
 
+/* ---------- 我的收藏（J3-1 · 迭代 3） ----------
+   下架 / 售罄条目保留展示但整体置灰：可用性以后端 available 为准，不靠 status 推导 */
+.pcard.unavailable { opacity: .62; }
+.pcard.unavailable .pic img { filter: grayscale(1); }
+.pcard .fav-ops { display: flex; justify-content: flex-end; margin-top: 2px; }
+.pcard .fav-ops .link-btn { font-size: 12px; color: var(--text-2); }
+.pcard .fav-ops .link-btn:hover { color: var(--danger); }
+
 /* ---------- 我的历史（US-19） ---------- */
 #histBody .table th { padding: 10px; background: #fafbfd; }
 #histBody .table td { font-size: 13px; }
@@ -491,3 +500,80 @@ body {
 .pl-num { text-align: right; flex: none; width: 110px; }
 .pl-price { color: var(--danger); font-weight: 700; font-size: 14px; }
 .pl-state { flex: none; width: 118px; text-align: right; }
+
+
+/* ---------- 购物车页（J3-2 / FR-D10 / G11 / G12） ---------- */
+.cart-table td { vertical-align: middle; }
+.col-ck { width: 34px; text-align: center; }
+.col-name { min-width: 220px; }
+.cart-name { color: var(--text); font-weight: 600; text-decoration: none; }
+.cart-name:hover { color: var(--primary); }
+.col-price, .col-subtotal { white-space: nowrap; }
+.col-subtotal { font-weight: 600; }
+.col-op { white-space: nowrap; text-align: right; }
+.col-qty { white-space: nowrap; }
+.qty-stepper { display: inline-flex; align-items: center; gap: 2px; }
+.qty-btn {
+  width: 26px; height: 26px; border: 1px solid var(--border); background: #fff;
+  border-radius: 8px; cursor: pointer; font-size: 14px; line-height: 1; color: var(--text);
+}
+.qty-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.qty-btn:disabled { opacity: .4; cursor: not-allowed; }
+.qty-val { min-width: 34px; text-align: center; font-weight: 600; }
+.row-locked td { opacity: .55; }
+.row-locked .cart-name { color: var(--text-2); }
+.badge.lowstock { background: #fdf0dd; color: #b26a00; margin-left: 6px; }
+.cart-ops {
+  display: flex; align-items: center; gap: 14px; padding: 12px 4px 2px;
+  border-top: 1px dashed var(--border); margin-top: 6px;
+}
+.cart-all { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+
+/* ---------- 结算页（J3-3） ---------- */
+.checkout-total { text-align: right; padding: 12px 6px 0; font-size: 15px; }
+.checkout-total b { color: var(--danger); font-size: 18px; }
+.block-banner {
+  margin-top: 14px; padding: 12px 14px; border: 1px solid #f3c8c8; border-radius: 10px;
+  background: #fdf3f3; color: #a33; font-size: 13px; line-height: 1.7;
+}
+.block-banner ul { margin: 8px 0 0 18px; }
+.ok-banner {
+  margin-top: 8px; padding: 14px 16px; border: 1px solid #bfe3c4; border-radius: 10px;
+  background: #f1faf2; color: #256b32; font-size: 14px; line-height: 1.8;
+}
+
+/* ---------- 我的订单页（J3-4 / 状态机 v3） ---------- */
+.order-card {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  margin-bottom: 10px; background: #fff;
+}
+.order-card.order-cancelled { background: #f5f6f8; opacity: .72; }
+.order-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.order-no { font-weight: 600; font-size: 13px; }
+.order-time { color: var(--text-2); font-size: 12px; }
+.order-amount { color: var(--danger); font-weight: 700; }
+.order-items { margin-top: 8px; border-top: 1px dashed #eef1f7; padding-top: 8px; }
+.order-line { display: flex; gap: 12px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.order-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 12px; }
+.order-badge {
+  display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+}
+.st-placed    { background: #e7edfd; color: #1e4fa8; }
+.st-confirmed { background: #e5f3fb; color: #1668a8; }
+.st-prepared  { background: #efe7fb; color: #6b3fa8; }
+.st-shipping  { background: #fdf0dd; color: #b26a00; }
+.st-completed { background: #e1f5e6; color: #22803c; }
+.st-cancelled { background: #eceef2; color: #6b7280; }
+
+/* ---------- 卖家后台 · 订单管理（J3-5） ---------- */
+.order-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; color: var(--text-2); }
+.order-filter select {
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px;
+  font-size: 13px; font-family: inherit; background: #fff; color: var(--text); outline: none;
+}
+.batch-bar {
+  display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: #f7f9fc;
+}
+.order-no-cell { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.order-items-cell { font-size: 12px; color: var(--text-2); min-width: 160px; }

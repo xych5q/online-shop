@@ -40,6 +40,16 @@ import java.util.List;
  * </ol>
  *
  * <p>注意：本类<b>不删除任何数据</b>，只做状态与关联的回填，符合「不破坏迭代 1 成果」的要求。
+ *
+ * <p><b>迭代 3（需求 B，C3-2）定位</b>：数据源由 H2 换为 MySQL 且旧 H2 数据不迁移，
+ * 新库首次启动为<b>空库</b>，本脚本检测不到旧数据即 no-op 直接返回，不影响启动；
+ * 保留本脚本是为了满足 SRS「版本升级须支持在旧库上原地启动、不得要求清库」的要求。
+ * 订单等新表由 JPA {@code ddl-auto: update} 在空库上自动建立（不清库、重启可跑），
+ * 无需单独建表脚本。旧意向/队列数据在新模型下不再复活，仍按上面的只读归档口径处理。
+ *
+ * <p>耦合提醒：本类依赖 {@code Intent} 实体与 {@code IntentRepository}。若 W3-5 删除
+ * 意向与队列整套时将二者一并移除，须同步改造或退役本脚本的意向归档段（B.1.1-2/3），
+ * 在类注释登记去向，避免悬空引用。
  */
 @Slf4j
 @Component
@@ -109,8 +119,9 @@ public class MigrationRunner implements CommandLineRunner {
                 p.setCategoryId(archiveChild.getId());
                 changed = true;
             }
-            // 旧系统在售 / 冻结的商品，切换后不再参与交易，统一归档为已下架
-            if (p.getStatus() == Product.Status.ON_SALE || p.getStatus() == Product.Status.FROZEN) {
+            // 旧系统在售的商品，切换后不再参与交易，统一归档为已下架
+            // （两态改造 L3-1：FROZEN 枚举已删除，历史库中的冻结行按 INACTIVE 处理不再进入本分支）
+            if (p.getStatus() == Product.Status.ON_SALE) {
                 p.setStatus(Product.Status.OFF_SHELF);
                 p.setOffShelfReason("MANUAL");
                 if (p.getClosedAt() == null) {

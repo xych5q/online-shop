@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>好物排队购 —— 结算</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 先到先得 · 线下当面交易</div>
+    </div>
+    <div class="topbar-links">
+      <span id="topbarUser" class="topbar-user"></span>
+      <a href="/admin.html" class="topbar-admin">卖家入口</a>
+    </div>
+  </div>
+
+  <!-- 结算页（J3-3 / FR-D7）：提交前整单校验（G11 / B.2.2-6），
+       任一商品缺货或已下架 → 整单拦截、订单不生成（B.2.3-3 / G16）；
+       下单成功 → 同一事务扣库存、已勾选条目移出购物车（G13） -->
+  <div class="card">
+    <a href="/cart.html" class="back-link">‹ 返回购物车</a>
+    <div class="section-title">确认结算</div>
+    <div id="checkoutBody"><div class="empty">加载中…</div></div>
+    <div id="checkoutOps" style="display:none"></div>
+    <div class="list-note">结算以购物车勾选条目为准；下单成功后已结算商品移出购物车，未勾选商品保留。</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/auth.js"></script>
+<script src="/checkout.js"></script>
+</body>
+</html>

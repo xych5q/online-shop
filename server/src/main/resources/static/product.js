@@ -1,7 +1,9 @@
-/* 商品详情页逻辑（US-17 / J-3）
+/* 商品详情页逻辑（US-17 / J3-2 入口）
    依赖接口：GET /api/products/{id}、GET /api/categories/tree（J-1 已交付）、
-             POST /api/intents（W-3 已交付：买家登录态，入参 {productId}）
-   冻结语义（裁决 C11）：frozenBy = auto 交易中仍可提交意向；manual 卖家停售不可提交
+             POST /api/cart（J3-2 加购：买家登录态，{productId,quantity=1}，重复加购合并累加 G10）、
+             POST /api/favorites（J3-1 收藏）
+   迭代 3（需求 B）：订单取代排队，详情页主按钮由「提交意向」改为「加入购物车」；
+   冻结为迭代 2 遗留态，仅作展示（frozenBy = manual 不可加购）
    富文本：白名单净化后渲染（标签/属性白名单 + 危险协议过滤，见 sanitizeRich） */
 const $ = (s) => document.querySelector(s);
 
@@ -142,7 +144,8 @@ function categoryPath(p) {
   return parent ? `${parent.name} / ${p.categoryName}` : p.categoryName;
 }
 
-/* 状态与可提交性：C11 两类冻结分开处理；在售不显示徽标（US-17 线框图标题下无状态行） */
+/* 状态与可提交性：迭代 3（需求 B）下单走购物车；冻结为迭代 2 遗留态，仅展示；
+   售罄 / 已下架商品的公开详情返回 404，不会进入本页（见 loadDetail 错误分支） */
 function buyStateOf(p) {
   if (p.status === 'frozen') {
     if (p.frozenBy === 'manual') {
@@ -150,17 +153,17 @@ function buyStateOf(p) {
         badge: '<span class="badge paused">暂停接单</span>',
         btn: '卖家已暂停接单',
         disabled: true,
-        note: '卖家已暂停接单，暂不接收新意向；可稍后再来查看。',
+        note: '迭代 2 遗留冻结商品，暂不可购买；可收藏后留意上架状态。',
       };
     }
     return {
       badge: '<span class="badge frozen">交易中</span>',
-      btn: '立即购买（提交意向）',
+      btn: '加入购物车',
       disabled: false,
-      note: '当前有正在进行的交易，仍可提交意向排队；若前方交易未达成，队列将自动递补。',
+      note: '迭代 2 遗留交易中商品，仍可加入购物车；新交易一律通过订单完成。',
     };
   }
-  return { badge: '', btn: '立即购买（提交意向）', disabled: false, note: '' };
+  return { badge: '', btn: '加入购物车', disabled: false, note: '' };
 }
 
 /* 图片加载失败（上传文件缺失 / 服务端未映射上传目录）时降级为占位图，
@@ -212,8 +215,9 @@ function renderDetail(p) {
         <div class="kv-line">发布时间：${fmtTime(p.publishedAt)}</div>
         <div class="actions">
           <button class="btn btn-primary" id="buyBtn" ${st.disabled ? 'disabled' : ''}>${st.btn}</button>
+          <button class="btn btn-outline" id="favBtn">加入收藏</button>
         </div>
-        <div class="hint-banner" id="buyHint"${st.note || st.disabled ? ' style="display:none"' : ''}>未登录时点「立即购买」→ 跳转登录页并提示「请先登录」</div>
+        <div class="hint-banner" id="buyHint"${st.note || st.disabled ? ' style="display:none"' : ''}>加入购物车不校验库存也不扣库存，数量与结算在购物车页完成；未登录时先跳登录页</div>
         ${st.note ? `<div class="deal-banner">${st.note}</div>` : ''}
       </div>
     </div>
@@ -241,11 +245,59 @@ function renderDetail(p) {
   }
 
   if (!st.disabled) {
-    $('#buyBtn').addEventListener('click', submitIntent);
+    $('#buyBtn').addEventListener('click', addToCart);
+  }
+  const favBtn = $('#favBtn');
+  if (favBtn) favBtn.addEventListener('click', favoriteProduct);
+  markFavoriteState();
+}
+
+/* ---------- 收藏状态回显（J3-1：已收藏的商品进详情页直接显示「已收藏」） ----------
+   后端无单商品收藏状态端点，用 GET /api/favorites 列表判断（每项带 productId）；
+   未登录 / 接口失败都静默跳过，保持「加入收藏」默认态，不干扰浏览 */
+async function markFavoriteState() {
+  if (!currentProduct || !buyerToken()) return;
+  const btn = $('#favBtn');
+  if (!btn || btn.disabled) return;
+  try {
+    const data = await api('/api/favorites');
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (items.some((i) => Number(i.productId) === Number(currentProduct.id))) {
+      btn.textContent = '已收藏';
+      btn.disabled = true;   // 取消收藏入口在「我的收藏」页（DELETE 幂等），详情页只做状态展示
+    }
+  } catch (e) {
+    /* 401（登录失效）/ 网络异常都不打断详情页浏览 */
   }
 }
 
-/* ---------- 提交购买意向（W-3：登录态 + {productId}） ---------- */
+/* ---------- 加入收藏（J3-1 / L3-5：POST /api/favorites，{productId}，重复收藏去重不报错） ----------
+   未登录先跳登录并回到本详情页；成功后就地标记「已收藏」，取消收藏入口在「我的收藏」页（DELETE 幂等） */
+async function favoriteProduct() {
+  if (!currentProduct) return;
+  if (!buyerToken()) {
+    goLogin('请先登录后收藏');
+    return;
+  }
+  const btn = $('#favBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/favorites', { method: 'POST', body: { productId: currentProduct.id } });
+    btn.textContent = '已收藏';
+    toast('已加入收藏，可在「我的收藏」中查看', 'ok');
+  } catch (e) {
+    btn.disabled = false;
+    if (e.status === 401) {
+      clearBuyerSession();
+      goLogin('登录已失效，请重新登录');
+      return;
+    }
+    toast(e.message, 'err');
+  }
+}
+
+/* ---------- 加入购物车（J3-2 / D3-2：POST /api/cart，{productId,quantity=1}，重复加购合并累加 G10） ----------
+   加购阶段不校验库存、不预占（FR-D10 / B.2.2-4），结算时统一校验；未登录先跳登录并回到本详情页 */
 function loginUrl() {
   const next = location.pathname + location.search;
   return '/login.html?next=' + encodeURIComponent(next);
@@ -256,7 +308,7 @@ function goLogin(msg) {
   setTimeout(() => { location.href = loginUrl(); }, 700);
 }
 
-async function submitIntent() {
+async function addToCart() {
   if (!currentProduct) return;
   if (!buyerToken()) {
     goLogin();
@@ -265,15 +317,9 @@ async function submitIntent() {
   const btn = $('#buyBtn');
   btn.disabled = true;
   try {
-    const data = await api('/api/intents', { method: 'POST', body: { productId: currentProduct.id } });
-    const status = data.intent && data.intent.status;
-    if (status === 'in_transaction') {
-      toast('提交成功，你已进入交易，卖家将按账号电话联系你', 'ok');
-    } else {
-      toast('提交成功，已加入排队', 'ok');
-    }
-    /* 提交后商品状态可能变为交易中（自动冻结），重新拉一次详情 */
-    setTimeout(loadDetail, 1200);
+    const data = await api('/api/cart', { method: 'POST', body: { productId: currentProduct.id, quantity: 1 } });
+    toast(`已加入购物车（当前数量 ${data.quantity}），可在「我的购物车」中结算`, 'ok');
+    btn.disabled = false;
   } catch (e) {
     if (e.status === 401) {
       clearBuyerSession();

@@ -38,6 +38,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 卖家后台管理接口 HTTP 层测试（挑战需求 A.1.2 类别管理 / A.1.2-4 改挂类别 / A.1.3-5 调库存 / 上下架）。
  * 用 MockMvc 走真实 Spring MVC 链路，统一异常返回经 GlobalExceptionHandler 后断言。
  * 规则以 docs/design/接口设计-卖家后台管理.md 为准。
+ *
+ * <p><b>迭代 3 退役登记</b>：
+ * ①「冻结来源三态」用例随冻结机制删除而退役（FR-S4 / L3-1），替代为「列表下架原因三态」；
+ * ②售罄独立态断言改为「已下架 + offShelfReason=SOLD_OUT」（FR-C4 / L3-1）；
+ * ③意向处置（原用例 26）与意向计数（原用例 24）已随 W3-5「意向与队列整套删除」退役。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -261,7 +266,7 @@ class SellerAdminApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"stock\":0}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("sold_out"));
+                .andExpect(jsonPath("$.status").value("off_shelf"));
         mockMvc.perform(put("/api/seller/products/" + product.getId() + "/stock")
                         .header("X-Token", login())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -338,29 +343,35 @@ class SellerAdminApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"stock\":0}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("sold_out"));
+                .andExpect(jsonPath("$.status").value("off_shelf"));
         mockMvc.perform(post("/api/seller/products/" + product.getId() + "/onshelf")
                         .header("X-Token", login()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("售罄商品请先补库存"));
     }
 
-    /** 用例 18（评审验收）：库存调 0 后，售罄商品仍出现在工作台总览（标 sold_out），且 canPublish 为 true。 */
+    /** 用例 18（L3-1 两态替代）：售罄=已下架，总览只取在售；调 0 后 detail 为 null、canPublish 仍 true。 */
     @Test
-    void 售罄商品仍出现在总览() throws Exception {
+    void 售罄后总览无当前商品() throws Exception {
         Product product = createOnSaleProduct();
         mockMvc.perform(put("/api/seller/products/" + product.getId() + "/stock")
                         .header("X-Token", login())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"stock\":0}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("sold_out"));
+                .andExpect(jsonPath("$.status").value("off_shelf"));
 
         mockMvc.perform(get("/api/seller/overview").header("X-Token", login()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.detail.product.id").value(product.getId()))
-                .andExpect(jsonPath("$.detail.product.status").value("sold_out"))
+                .andExpect(jsonPath("$.detail").value(nullValue()))
                 .andExpect(jsonPath("$.canPublish").value(true));
+
+        // 售罄商品仍可在商品列表按 off_shelf 筛出，用 offShelfReason 标注（补货入口）
+        mockMvc.perform(get("/api/seller/products?status=off_shelf").header("X-Token", login()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(product.getId()))
+                .andExpect(jsonPath("$.items[0].offShelfReason").value("SOLD_OUT"));
     }
 
     // ---------- 商品列表（评审整改：卖家端列表零覆盖，补 5+1 条） ----------
@@ -405,7 +416,7 @@ class SellerAdminApiTest {
                 .andExpect(jsonPath("$.items[0].imageUrl").value("/uploads/multi_1.png"));
     }
 
-    /** 用例 20：status 筛选——售罄走真实路径（调库存到 0），四种取值各返回正确的子集。 */
+    /** 用例 20（L3-1 两态替代）：status 筛选——on_sale / off_shelf / all 三种取值各返回正确子集。 */
     @Test
     void 商品列表状态筛选() throws Exception {
         Product onSale = publishViaApi("在售商品", 3);
@@ -417,13 +428,14 @@ class SellerAdminApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"stock\":0}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("sold_out"));
+                .andExpect(jsonPath("$.status").value("off_shelf"));
 
-        mockMvc.perform(get("/api/seller/products?status=sold_out").header("X-Token", login()))
+        mockMvc.perform(get("/api/seller/products?status=off_shelf").header("X-Token", login()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(soldOut.getId()))
-                .andExpect(jsonPath("$.items[0].status").value("sold_out"))
+                .andExpect(jsonPath("$.items[0].status").value("off_shelf"))
+                .andExpect(jsonPath("$.items[0].offShelfReason").value("SOLD_OUT"))
                 // 评审断言：售罄商品在列表里类别与主图都不为空（前端演示路径）
                 .andExpect(jsonPath("$.items[0].categoryId").value(childId.intValue()))
                 .andExpect(jsonPath("$.items[0].imageUrl").value("/uploads/soldout.png"));
@@ -473,18 +485,6 @@ class SellerAdminApiTest {
                 .andExpect(jsonPath("$.error").value("未登录或登录已失效"));
     }
 
-    /** 用例 24：计数语义——pendingCount 只算 QUEUED，inTransaction 反映进行中交易。 */
-    @Test
-    void 商品列表排队与交易计数() throws Exception {
-        Product product = publishViaApi("计数商品", 5);
-        newIntent(product.getId(), Intent.Status.IN_TRANSACTION);   // 一笔进行中交易
-        newIntent(product.getId(), Intent.Status.QUEUED);           // 一个排队买家
-        mockMvc.perform(get("/api/seller/products").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].pendingCount").value(1))
-                .andExpect(jsonPath("$.items[0].inTransaction").value(true));
-    }
-
     /** 用例 25：路径存在但方法不支持返回 405「请求方法不支持」，不再落 500 兜底。 */
     @Test
     void 方法不支持返回405() throws Exception {
@@ -492,27 +492,6 @@ class SellerAdminApiTest {
         mockMvc.perform(get("/api/seller/categories").header("X-Token", login()))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.error").value("请求方法不支持"));
-    }
-
-    /** 用例 26（评审断言）：失败意向处置标记——提交一笔失败交易后 disposed=false，作废处置后再查变 true。 */
-    @Test
-    void 失败意向处置标记翻转() throws Exception {
-        Product product = publishViaApi("失败商品", 5);
-        Intent intent = newIntent(product.getId(), Intent.Status.FAILED);
-
-        mockMvc.perform(get("/api/seller/products/" + product.getId() + "/intents").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].disposed").value(false));
-
-        mockMvc.perform(post("/api/seller/intents/" + intent.getId() + "/dispose")
-                        .header("X-Token", login())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"action\":\"void\"}"))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/seller/products/" + product.getId() + "/intents").header("X-Token", login()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].disposed").value(true));
     }
 
     /** 用例 27（评审验收）：图片超 9 张被拒——400，文案含「9」。 */
@@ -546,25 +525,28 @@ class SellerAdminApiTest {
                 .andExpect(jsonPath("$.error").value(containsString("8000")));
     }
 
-    /** 用例 29（评审验收）：frozenBy 三态——auto 冻结、manual 冻结、未冻结在列表里分别显示对应值。 */
+    /** 用例 29（L3-1 替代）：列表下架原因三态——在售 null、手动下架 MANUAL、售罄自动下架 SOLD_OUT。 */
     @Test
-    void 冻结来源三态() throws Exception {
-        publishViaApi("未冻结商品", 1);
-        Product manual = publishViaApi("手动冻结商品", 1);
-        Product auto = publishViaApi("交易冻结商品", 1);
-        manual.setStatus(Product.Status.FROZEN);
-        manual.setFrozenBy("manual");
+    void 列表下架原因三态() throws Exception {
+        Product onSale = publishViaApi("在售展示商品", 1);
+        Product manual = publishViaApi("手动下架展示商品", 1);
+        manual.setStatus(Product.Status.OFF_SHELF);
+        manual.setOffShelfReason("MANUAL");
         productRepository.save(manual);
-        auto.setStatus(Product.Status.FROZEN);
-        auto.setFrozenBy("auto");
-        productRepository.save(auto);
+        Product soldOut = publishViaApi("售罄下架展示商品", 1);
+        soldOut.setStatus(Product.Status.OFF_SHELF);
+        soldOut.setOffShelfReason("SOLD_OUT");
+        productRepository.save(soldOut);
 
         mockMvc.perform(get("/api/seller/products").header("X-Token", login()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(3))
-                .andExpect(jsonPath("$.items[0].frozenBy").value("auto"))     // 最新发布：交易冻结
-                .andExpect(jsonPath("$.items[1].frozenBy").value("manual"))   // 手动冻结
-                .andExpect(jsonPath("$.items[2].frozenBy").value(nullValue())); // 未冻结为 null
+                .andExpect(jsonPath("$.items[0].id").value(soldOut.getId()))
+                .andExpect(jsonPath("$.items[0].offShelfReason").value("SOLD_OUT"))
+                .andExpect(jsonPath("$.items[1].id").value(manual.getId()))
+                .andExpect(jsonPath("$.items[1].offShelfReason").value("MANUAL"))
+                .andExpect(jsonPath("$.items[2].id").value(onSale.getId()))
+                .andExpect(jsonPath("$.items[2].offShelfReason").value(nullValue()));
     }
 
     /** 用例 30（评审验收）：发布侧 script 清洗——description 带 <script>，存进去的内容不含 <script。 */
@@ -628,15 +610,6 @@ class SellerAdminApiTest {
                 .orElseThrow();
     }
 
-    /** 直接落库一条意向（计数语义夹具：QUEUED 计入 pendingCount，IN_TRANSACTION 计入 inTransaction） */
-    private Intent newIntent(Long productId, Intent.Status status) {
-        Intent intent = new Intent();
-        intent.setProductId(productId);
-        intent.setName("测试买家");
-        intent.setPhone("13800000000");
-        intent.setStatus(status);
-        return intentRepository.save(intent);
-    }
 
     /** 在夹具一级类别下新建一个二级类别 */
     private Category newChild(String name) {
