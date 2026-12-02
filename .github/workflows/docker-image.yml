@@ -2,12 +2,12 @@
 # 云端构建 Docker 镜像（本机没有 Docker 时的验收入口）
 #
 # 触发：
-#   ① 推送 v* 标签时自动跑（例如 tag v0.2-iter2）
+#   ① 推送 v* 标签时自动跑（例如 tag v0.3-iter3）
 #   ②  Actions 页面手动点 "Run workflow"（可自定义镜像 tag）
 #
 # 产出：
 #   - 镜像推送到 GitHub 容器仓库 ghcr.io/xych5q/online-shop:<版本>
-#   - 在同一个容器实例上跑 test-cases/api-smoke-iter2.sh（60 项断言）作为部署验证
+#   - 在同一个容器实例上跑 test-cases/api-smoke-iter3.sh（TC-B01 至 B64）作为部署验证
 #   - docker save 出的 tar 作为 Release 附件，可直接下载当验收材料
 #
 # 迭代 3（J3-0）：数据库切 MySQL 后，单测不再有 H2 内存库兜底，
@@ -19,7 +19,7 @@
 # 验收时怎么用：
 #   docker compose -f deploy/docker-compose.yml up -d
 #   # 或单独拉镜像（需自行提供 MySQL，见 deploy/部署手册.md）
-#   docker pull ghcr.io/xych5q/online-shop:0.2-iter2
+#   docker pull ghcr.io/xych5q/online-shop:0.3-iter3
 # ============================================================================
 
 name: Docker Image
@@ -101,7 +101,7 @@ jobs:
             ghcr.io/xych5q/online-shop:${{ steps.ver.outputs.tag }}
             ghcr.io/xych5q/online-shop:latest
 
-      - name: 起 MySQL 与应用容器并跑接口冒烟（60 项断言）
+      - name: 起 MySQL 与应用容器并跑接口冒烟（TC-B01 至 B64）
         run: |
           set -eu
           docker network create shopnet
@@ -133,7 +133,7 @@ jobs:
             sleep 2
           done
           docker logs --tail 50 shop || true
-          BASE=http://localhost:8080 bash test-cases/api-smoke-iter2.sh
+          BASE=http://localhost:8080 bash test-cases/api-smoke-iter3.sh
 
       - name: 导出镜像 tar
         run: |
