@@ -155,7 +155,7 @@ async function resolveProductImages(row) {
   if (own && own.length) return own.slice();
   if (imageCache.has(row.id)) return imageCache.get(row.id);
   let list = row.imageUrl ? [row.imageUrl] : [];
-  if (row.status === 'on_sale' || row.status === 'frozen') {
+  if (row.status === 'on_sale') {
     try {
       const d = await api(`/api/products/${row.id}`);
       const imgs = d && d.product && d.product.images;
@@ -177,25 +177,22 @@ let listSeq = 0;
 const STATUS_FILTERS = [
   ['all', '全部'],
   ['on_sale', '在售'],
-  ['frozen', '冻结 / 交易中'],
-  ['sold_out', '售罄'],
+  ['sold_out', '已售罄'],
   ['off_shelf', '已下架'],
 ];
+/* 迭代 3 两态口径（L3-1）：后端 parseStatus 只认 all / on_sale / off_shelf。
+   「已售罄」是前端虚拟筛选（sold_out）：后端没有独立售罄状态，
+   售罄 = off_shelf + offShelfReason=SOLD_OUT，拉全「已下架」数据后在本地过滤分页，
+   请求仍全部使用后端合法取值；「冻结 / 交易中」筛选已随冻结能力废止删除（原样保留会 400）。 */
 
 /**
- * 商品状态徽标（status 为小写下划线）。
- * 冻结态只能由 frozenBy 区分：auto = 交易中，manual = 卖家暂停接单。
- * 不能用 inTransaction 反推 —— 手动冻结时同样可能存在交易中的意向，两者不可互推。
- * frozenBy 未下发时给中性「已冻结」，不臆断成其中一种。
+ * 商品状态徽标（status 为小写下划线，两态口径）。
+ * 已下架按 offShelfReason 区分：SOLD_OUT = 售罄自动下架（可补货恢复），MANUAL = 卖家手动下架。
+ * 迭代 2 的冻结态（status=frozen + frozenBy）已随冻结能力废止，不再出现。
  */
 function productBadge(p) {
   if (p.status === 'on_sale') return '<span class="badge on">在售</span>';
-  if (p.status === 'frozen') {
-    if (p.frozenBy === 'auto') return '<span class="badge deal">交易中</span>';
-    if (p.frozenBy === 'manual') return '<span class="badge frozen">已冻结（手动）</span>';
-    return '<span class="badge frozen">已冻结</span>';
-  }
-  if (p.status === 'sold_out') return '<span class="badge off">已售罄</span>';
+  if (p.status === 'off_shelf' && p.offShelfReason === 'SOLD_OUT') return '<span class="badge off">已售罄</span>';
   return '<span class="badge off">已下架</span>';
 }
 
@@ -203,18 +200,36 @@ function productBadge(p) {
 async function loadProducts(force) {
   const seq = ++listSeq;
   try {
-    const data = await api(`/api/seller/products?status=${productList.status}&page=${productList.page}&size=${productList.size}`);
-    if (seq !== listSeq) return;    // 期间又发出了新请求，本次结果作废
-    productList.page = data.page || 1;
-    productList.totalPages = data.totalPages || 1;
-    productList.total = data.total || 0;
-    productList.items = data.items || [];
+    if (productList.status === 'sold_out') {
+      /* 前端虚拟筛选「已售罄」：后端无此筛选值，拉全「已下架」各页，
+         本地筛出 offShelfReason=SOLD_OUT 再按每页 size 条本地分页 */
+      const all = [];
+      let totalPages = 1;
+      for (let p = 1; p <= totalPages; p++) {
+        const data = await api(`/api/seller/products?status=off_shelf&page=${p}&size=${productList.size}`);
+        if (seq !== listSeq) return;    // 期间切换了筛选 / 翻页，本次结果作废
+        totalPages = data.totalPages || 1;
+        all.push(...(data.items || []));
+      }
+      const soldOut = all.filter((p) => p.offShelfReason === 'SOLD_OUT');
+      productList.total = soldOut.length;
+      productList.totalPages = Math.max(1, Math.ceil(soldOut.length / productList.size));
+      productList.page = Math.min(Math.max(1, productList.page), productList.totalPages);
+      productList.items = soldOut.slice((productList.page - 1) * productList.size, productList.page * productList.size);
+    } else {
+      const data = await api(`/api/seller/products?status=${productList.status}&page=${productList.page}&size=${productList.size}`);
+      if (seq !== listSeq) return;    // 期间又发出了新请求，本次结果作废
+      productList.page = data.page || 1;
+      productList.totalPages = data.totalPages || 1;
+      productList.total = data.total || 0;
+      productList.items = data.items || [];
 
-    // 页码越界（筛选后总数变少 / 本页商品被下架）→ 回到最后一页，不停在空页
-    if (productList.totalPages >= 1 && productList.page > productList.totalPages) {
-      productList.page = productList.totalPages;
-      lastListJson = '';
-      return loadProducts(force);
+      // 页码越界（筛选后总数变少 / 本页商品被下架）→ 回到最后一页，不停在空页
+      if (productList.totalPages >= 1 && productList.page > productList.totalPages) {
+        productList.page = productList.totalPages;
+        lastListJson = '';
+        return loadProducts(force);
+      }
     }
 
     // 选中项不在本页了（被筛掉 / 页码越界 / 刚下架）→ 退回第一件
@@ -432,8 +447,9 @@ async function loadDetail() {
       price: row.price,
       stock: row.stock,
       status: row.status,
-      // 冻结类型只认接口下发的 frozenBy，缺失时为 null（徽标降级为「已冻结」）
-      frozenBy: row.frozenBy == null ? null : row.frozenBy,
+      // 下架原因：SOLD_OUT = 售罄自动下架（可补货恢复）/ MANUAL = 手动下架；在售为 null。
+      // renderOps 与详情卡都靠它区分两种下架，不透传售罄商品会被误锁。
+      offShelfReason: row.offShelfReason == null ? null : row.offShelfReason,
       imageUrl: row.imageUrl || null,
       images,
       description: row.description || '',
@@ -501,15 +517,9 @@ function renderDetail() {
       </div>
       <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">买家通过购物车下单后，订单状态在「订单管理」中推进。</div>
     `;
-  } else if (p.status === 'frozen' && p.frozenBy !== 'auto') {
-    /* 「手动冻结 / 解冻」已按 SRS 迭代 3 删除（冻结能力废止，商品两态：在售 / 已下架）；
-       迭代 2 遗留的冻结数据只保留「手动下架」出口 */
-    dealInfo = `
-      <div class="actions">
-        <button class="btn btn-ghost" id="offshelfBtn">手动下架</button>
-      </div>
-    `;
-  } else if (p.status === 'sold_out') {
+  } else if (p.status === 'off_shelf' && p.offShelfReason === 'SOLD_OUT') {
+    /* 售罄自动下架：不提供「重新上架」按钮——后端 onshelf 对售罄商品返回
+       400「售罄商品请先补库存」，正确恢复路径是下方「库存与类别」补货 ≥ 1 自动回在售 */
     dealInfo = `
       <div class="hint-banner">商品已售罄：仍留在本列表中，补货 ≥ 1 件即自动恢复在售（下方「库存与类别」可直接补货）。</div>
     `;
@@ -674,8 +684,12 @@ function renderOps(data) {
   if (ae && card.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
 
   const p = data.detail.product;
-  // 已下架商品：后端拒绝调库存 / 改类别，界面同步锁住
-  const locked = p.status === 'off_shelf';
+  // 库存锁定只针对「手动下架」：后端 loadRestockableProduct 仅拒绝 MANUAL 下架商品调库存，
+  // 售罄自动下架（SOLD_OUT）明确放行，补货 ≥ 1 自动恢复在售——界面必须同步放行，否则售罄商品
+  // 调不了库存、重新上架又被后端 400 拒绝，会在界面上彻底卡死。
+  const stockLocked = p.status === 'off_shelf' && p.offShelfReason !== 'SOLD_OUT';
+  // 已下架商品（含售罄）：后端 updateCategory 一律拒绝改挂类别，界面统一锁住
+  const catLocked = p.status === 'off_shelf';
   // 当前类别取自列表项 categoryId，保存后重拉列表即刷新；
   // 老数据没挂类别时（categoryId 为 null）显示「—」，下拉从「请选择」开始
   const catKnown = p.categoryId != null;
@@ -686,25 +700,25 @@ function renderOps(data) {
       <div class="ops-field">
         <label>库存（当前 ${p.stock == null ? 0 : p.stock} 件）</label>
         <div class="ops-line">
-          <input type="number" id="stockInput" min="0" step="1" value="${p.stock == null ? 0 : p.stock}" ${locked ? 'disabled' : ''}>
-          <button class="btn btn-outline btn-sm" id="stockSave" ${locked ? 'disabled' : ''}>保存库存</button>
+          <input type="number" id="stockInput" min="0" step="1" value="${p.stock == null ? 0 : p.stock}" ${stockLocked ? 'disabled' : ''}>
+          <button class="btn btn-outline btn-sm" id="stockSave" ${stockLocked ? 'disabled' : ''}>保存库存</button>
         </div>
         <input type="text" id="stockReason" maxlength="200" placeholder="调整原因（选填，如：补货 / 盘点）"
-               ${locked ? 'disabled' : ''}
+               ${stockLocked ? 'disabled' : ''}
                style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;font-family:inherit;background:#fbfcfe;outline:none;color:var(--text)">
-        <div class="ops-hint">${locked
+        <div class="ops-hint">${stockLocked
           ? '已下架商品不可调整库存，请先在「历史记录」中重新上架。'
           : '调到 0 → 商品转为「售罄」，仍留在商品列表；补货 ≥ 1 自动恢复在售。'}</div>
       </div>
       <div class="ops-field">
         <label>所属类别（当前 ${catKnown ? esc(categoryLabel(p.categoryId)) : '—'}）</label>
         <div class="ops-line">
-          <select id="catSelect" ${locked ? 'disabled' : ''}>${leafOptionsHtml(catKnown ? p.categoryId : '')}</select>
-          <button class="btn btn-outline btn-sm" id="catSave" ${locked ? 'disabled' : ''}>保存类别</button>
+          <select id="catSelect" ${catLocked ? 'disabled' : ''}>${leafOptionsHtml(catKnown ? p.categoryId : '')}</select>
+          <button class="btn btn-outline btn-sm" id="catSave" ${catLocked ? 'disabled' : ''}>保存类别</button>
         </div>
         <div class="ops-hint">${catKnown
           ? '只能挂到二级类别；新增类别请到「类别管理」。'
-          : (locked
+          : (catLocked
             ? '已下架商品不可改类别，请先在「历史记录」中重新上架。'
             : '该商品尚未挂类别；选择一个二级类别并保存即可。')}</div>
       </div>
@@ -931,16 +945,16 @@ function renderHistory(data) {
   card.innerHTML = `
     <h2>历史商品 <span class="muted">已下架档案 · 只读，不可修改；可「重新上架」恢复在售</span></h2>
     <table class="table">
-      <thead><tr><th>名称</th><th>价格</th><th>发布时间</th><th>交易时间</th><th>意向数</th><th></th></tr></thead>
+      <thead><tr><th>名称</th><th>价格</th><th>发布时间</th><th>下架时间</th><th>成交件数</th><th></th></tr></thead>
       <tbody>
         ${data.items.map((h) => `<tr class="clickable" data-hist="${h.id}">
           <td>${esc(h.name)}</td>
           <td>￥${fmtPrice(h.price)}</td>
           <td>${fmtTime(h.publishedAt)}</td>
           <td>${fmtTime(h.closedAt)}</td>
-          <td>${h.intentCount}</td>
+          <td>${h.completedQuantity == null ? 0 : h.completedQuantity}</td>
           <td style="white-space:nowrap">
-            <button class="btn btn-outline btn-sm" data-view="${h.id}">查看意向</button>
+            <button class="btn btn-outline btn-sm" data-view="${h.id}">查看订单</button>
             <button class="btn btn-ghost btn-sm" data-onshelf="${h.id}" data-name="${esc(h.name)}">重新上架</button>
           </td>
         </tr>`).join('')}
@@ -974,35 +988,33 @@ function renderHistory(data) {
   if (next) next.addEventListener('click', () => { historyPage++; loadHistory(); });
 }
 
-const STATUS_TEXT = {
-  success: ['成功', 'success'],
-  cancelled: ['已撤销', 'cancelled'],
-  failed: ['失败', 'failed'],
-};
-
+/* 迭代 3（L3-4 订单口径）：历史档案展示关联订单明细而非意向流水，
+   result 后端已直接下发中文（交易完成 / 已取消），无需状态码映射表 */
 async function showHistoryDetail(productId) {
   try {
     const data = await api('/api/seller/history/' + productId);
-    $('#histTitle').textContent = `「${data.product.name}」意向购买人`;
+    $('#histTitle').textContent = `「${data.product.name}」关联订单`;
+    const orders = Array.isArray(data.orders) ? data.orders : [];
     $('#histDetail').innerHTML = `
       <div class="kv"><span class="k">价格</span><span>￥${fmtPrice(data.product.price)}</span></div>
       <div class="kv"><span class="k">发布时间</span><span>${fmtTime(data.product.publishedAt)}</span></div>
-      <div class="kv"><span class="k">交易时间</span><span>${fmtTime(data.product.closedAt)}</span></div>
+      <div class="kv"><span class="k">下架时间</span><span>${fmtTime(data.product.closedAt)}</span></div>
+      <div class="kv"><span class="k">成交件数</span><span>${data.product.completedQuantity == null ? 0 : data.product.completedQuantity} 件</span></div>
+      <div class="kv"><span class="k">最后成交时间</span><span>${fmtTime(data.product.lastDealAt)}</span></div>
       ${data.product.description ? `<div class="kv"><span class="k">描述</span><span>${esc(data.product.description)}</span></div>` : ''}
       <div class="divider"></div>
-      ${data.intents.length ? `
+      ${orders.length ? `
         <table class="table">
-          <thead><tr><th>姓名</th><th>联系电话</th><th>意向提交时间</th><th>终态</th></tr></thead>
+          <thead><tr><th>订单号</th><th>买家</th><th>件数</th><th>单价</th><th>总金额</th><th>结果</th><th>下单时间</th></tr></thead>
           <tbody>
-            ${data.intents.map((i) => {
-              const [txt, cls] = STATUS_TEXT[i.status] || [i.status, 'off'];
-              return `<tr>
-                <td>${esc(i.name)}</td><td>${esc(i.phone)}</td><td>${fmtTime(i.submittedAt)}</td>
-                <td><span class="badge ${cls}">${txt}</span></td>
-              </tr>`;
-            }).join('')}
+            ${orders.map((o) => `<tr>
+              <td>${esc(o.orderNo == null ? '—' : o.orderNo)}</td><td>${esc(o.buyerUsername || '—')}</td>
+              <td>${o.quantity}</td><td>￥${fmtPrice(o.unitPrice)}</td><td>￥${fmtPrice(o.totalAmount)}</td>
+              <td><span class="badge ${o.result === '交易完成' ? 'success' : 'off'}">${esc(o.result)}</span></td>
+              <td>${fmtTime(o.createdAt)}</td>
+            </tr>`).join('')}
           </tbody>
-        </table>` : '<div class="empty" style="padding:18px">该商品无任何意向记录</div>'}
+        </table>` : '<div class="empty" style="padding:18px">该商品暂无关联订单（只统计交易完成 / 已取消的终态订单）</div>'}
     `;
     $('#histMask').classList.add('show');
   } catch (e) {

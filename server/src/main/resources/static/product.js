@@ -249,6 +249,26 @@ function renderDetail(p) {
   }
   const favBtn = $('#favBtn');
   if (favBtn) favBtn.addEventListener('click', favoriteProduct);
+  markFavoriteState();
+}
+
+/* ---------- 收藏状态回显（J3-1：已收藏的商品进详情页直接显示「已收藏」） ----------
+   后端无单商品收藏状态端点，用 GET /api/favorites 列表判断（每项带 productId）；
+   未登录 / 接口失败都静默跳过，保持「加入收藏」默认态，不干扰浏览 */
+async function markFavoriteState() {
+  if (!currentProduct || !buyerToken()) return;
+  const btn = $('#favBtn');
+  if (!btn || btn.disabled) return;
+  try {
+    const data = await api('/api/favorites');
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (items.some((i) => Number(i.productId) === Number(currentProduct.id))) {
+      btn.textContent = '已收藏';
+      btn.disabled = true;   // 取消收藏入口在「我的收藏」页（DELETE 幂等），详情页只做状态展示
+    }
+  } catch (e) {
+    /* 401（登录失效）/ 网络异常都不打断详情页浏览 */
+  }
 }
 
 /* ---------- 加入收藏（J3-1 / L3-5：POST /api/favorites，{productId}，重复收藏去重不报错） ----------
