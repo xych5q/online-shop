@@ -75,4 +75,46 @@ public class Order {
     /** 下单时间；买家历史与卖家订单列表按此倒序（FR-D4、FR-S5）。P1：订单唯一时间字段 */
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    // ============================================================================
+    // 迭代 4（C4-2 DDD 骨架）扩展字段：收货地址快照 + 支付记录字段。
+    // 只追加字段，不改上方迭代 1 至 3 已验收字段与状态机；状态机 7 状态改造归王振涛 W4-1，
+    // 支付业务方法（pay/refund）归王振涛 W4-2/W4-4，应用服务不改本类既有逻辑。
+    // 全部 nullable=true：旧库 ddl-auto=update 原地加列时已有行填 null，不清库即可启动（SRS 原地迁移要求）。
+    // ============================================================================
+
+    /** 收货地址快照·收件人（FR-L2，下单时选定整单共用） */
+    @Column(length = 80)
+    private String receiverName;
+
+    /** 收货地址快照·联系电话（FR-L2） */
+    @Column(length = 40)
+    private String receiverPhone;
+
+    /** 收货地址快照·省（FR-L2） */
+    @Column(length = 60)
+    private String receiverProvince;
+
+    /** 收货地址快照·市（FR-L2） */
+    @Column(length = 60)
+    private String receiverCity;
+
+    /** 收货地址快照·详细地址（FR-L2） */
+    @Column(length = 240)
+    private String receiverDetail;
+
+    /** 支付渠道类型（FR-P2、FR-P5）：存 PaymentMethod 枚举名，如 ALIPAY */
+    @Column(length = 30)
+    private String paymentMethod;
+
+    /** 支付流水号（FR-P5，模拟支付，不存卡号） */
+    @Column(length = 80)
+    private String paymentSerialNo;
+
+    /** 支付时间（FR-P5） */
+    private LocalDateTime paidAt;
+
+    /** 退款流水号（FR-P4，原路退回，取消与退款一体动作） */
+    @Column(length = 80)
+    private String refundSerialNo;
 }
