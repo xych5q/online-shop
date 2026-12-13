@@ -1,0 +1,188 @@
+/* 结算页逻辑（J3-3 · 迭代 3 · 挑战需求 B）
+   依赖接口：
+     GET  /api/cart            重新取条目名称与现价（购物车页经 sessionStorage 传 {productId,quantity} 勾选）
+     POST /api/cart/validate   {items} → {ok,pass,blocked[],shortages[]}（只读预校验，G11/B.2.2-6）
+     POST /api/orders          {items} → {ok,orderId,orderNo,status,totalAmount}（整单校验 + 同事务扣库存，W3-2）
+   口径：
+     - 任一商品缺货 / 已下架 → 整单拦截、订单不生成（B.2.3-3 / G16），提示文案与 OrderService 一致
+     - 下单成功：已勾选条目移出购物车、未勾选保留（G13）
+     - 价格不可变（FR-C11），金额以订单接口返回的 totalAmount 为最终值 */
+const $ = (s) => document.querySelector(s);
+
+let lines = [];   /* [{productId,name,unitPrice,quantity,subtotal}] */
+
+function toast(msg, type) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + (type || '');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => (t.className = 'toast'), 2600);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function fmtPrice(v) {
+  return Number(v).toFixed(2);
+}
+
+function totalOf() {
+  return lines.reduce((sum, it) => sum + Number(it.unitPrice) * it.quantity, 0);
+}
+
+async function api(path, opts) {
+  const headers = {};
+  const tk = buyerToken();
+  if (tk) headers['X-Token'] = tk;
+  if (opts && opts.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    headers,
+    method: (opts && opts.method) || 'GET',
+    body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || '请求失败');
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+function payloadItems() {
+  return lines.map((it) => ({ productId: it.productId, quantity: it.quantity }));
+}
+
+function renderEmpty(msg, linkHtml) {
+  $('#checkoutBody').innerHTML = `<div class="empty">${msg}${linkHtml || ''}</div>`;
+  $('#checkoutOps').style.display = 'none';
+}
+
+/* 明细表（结算页允许显示合计；购物车页按 G12 不显示） */
+function renderDetail() {
+  $('#checkoutBody').innerHTML = `
+    <table class="table cart-table">
+      <thead><tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th></tr></thead>
+      <tbody>
+        ${lines.map((it) => `
+          <tr>
+            <td class="col-name"><a href="/product.html?id=${esc(it.productId)}" class="cart-name">${esc(it.name)}</a></td>
+            <td class="col-price">￥${fmtPrice(it.unitPrice)}</td>
+            <td class="col-qty">${esc(it.quantity)}</td>
+            <td class="col-subtotal">￥${fmtPrice(Number(it.unitPrice) * it.quantity)}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+    <div class="checkout-total">合计：<b>￥${fmtPrice(totalOf())}</b></div>
+  `;
+  $('#checkoutOps').style.display = '';
+  $('#checkoutOps').innerHTML = `
+    <div class="cart-ops">
+      <span class="muted">共 ${lines.length} 种商品</span>
+      <span style="flex:1"></span>
+      <button type="button" class="btn btn-outline" id="backCartBtn">返回购物车</button>
+      <button type="button" class="btn btn-primary" id="placeOrderBtn">提交订单</button>
+    </div>
+  `;
+  $('#backCartBtn').addEventListener('click', () => { location.href = '/cart.html'; });
+  $('#placeOrderBtn').addEventListener('click', placeOrder);
+}
+
+/* 整单拦截提示（与 W3-2 OrderService 的拒绝口径一致）：分「已下架」与「库存不足」两组列出 */
+function renderBlocked(blocked, shortages) {
+  const row = (b) => `<li>${esc(b.name || ('商品 #' + b.productId))}
+    ${b.reason === 'NOT_FOUND' ? '（商品不存在）' : '（已下架' + (b.offShelfReason === 'SOLD_OUT' ? '，售罄' : '') + '）'}</li>`;
+  const short = (s) => `<li>${esc(s.name)}：需要 ${esc(s.required)} 件，仅剩 ${esc(s.available)} 件</li>`;
+  $('#checkoutBody').insertAdjacentHTML('beforeend', `
+    <div class="block-banner">
+      <b>本次结算未提交，订单未生成。</b>以下商品存在不可结算项，请调整购物车后重试（整单校验：任一商品不足，整单不生效）：
+      ${blocked.length ? `<ul>${blocked.map(row).join('')}</ul>` : ''}
+      ${shortages.length ? `<ul>${shortages.map(short).join('')}</ul>` : ''}
+    </div>
+  `);
+  const btn = $('#placeOrderBtn');
+  if (btn) btn.disabled = false;
+}
+
+/* 下单：先只读预校验给出即时提示，再真正下单；最终以后端整单校验为准 */
+async function placeOrder() {
+  const btn = $('#placeOrderBtn');
+  btn.disabled = true;
+  try {
+    const v = await api('/api/cart/validate', { method: 'POST', body: { items: payloadItems() } });
+    if (v && v.pass === false) {
+      document.querySelectorAll('.block-banner').forEach((el) => el.remove());
+      renderBlocked(v.blocked || [], v.shortages || []);
+      return;
+    }
+    const data = await api('/api/orders', { method: 'POST', body: { items: payloadItems() } });
+    sessionStorage.removeItem('checkout_items');
+    $('#checkoutBody').innerHTML = `
+      <div class="ok-banner">
+        <b>下单成功。</b>
+        订单号：${esc(data.orderNo)}（状态：客户下单）<br>
+        应付金额：￥${fmtPrice(data.totalAmount)}，请与卖家线下当面交易。<br><br>
+        <a class="back-link" href="/orders.html">查看我的订单 →</a>　
+        <a class="back-link" href="/">继续挑选商品</a>　
+        <a class="back-link" href="/cart.html">返回购物车（未结算商品已保留）</a>
+      </div>
+    `;
+    $('#checkoutOps').style.display = 'none';
+    toast('下单成功', 'ok');
+  } catch (e) {
+    /* 后端整单拦截（400）：G11/B.2.3-3，整单不生效、库存不变 */
+    document.querySelectorAll('.block-banner').forEach((el) => el.remove());
+    $('#checkoutBody').insertAdjacentHTML('beforeend', `
+      <div class="block-banner"><b>${esc(e.message)}</b>（整单校验未通过，订单未生成，购物车未变化）</div>
+    `);
+    btn.disabled = false;
+  }
+}
+
+async function init() {
+  if (!buyerToken()) {
+    renderEmpty('未登录或登录已失效<br>', '<a class="back-link" href="/login.html?next=%2Fcheckout.html">去登录</a>');
+    return;
+  }
+  /* 购物车页传来的勾选明细 */
+  let picked = [];
+  try {
+    picked = JSON.parse(sessionStorage.getItem('checkout_items') || '[]');
+  } catch (e) {
+    picked = [];
+  }
+  if (!Array.isArray(picked) || !picked.length) {
+    renderEmpty('没有待结算的商品。<br>', '<a class="back-link" href="/cart.html">去购物车勾选商品</a>');
+    return;
+  }
+  try {
+    const data = await api('/api/cart');
+    const cart = data.items || [];
+    lines = picked
+      .map((p) => {
+        const src = cart.find((it) => String(it.productId) === String(p.productId));
+        /* 勾选后又从购物车移除 / 转收藏的条目不再结算 */
+        return src ? { productId: src.productId, name: src.name, unitPrice: src.unitPrice, quantity: p.quantity } : null;
+      })
+      .filter(Boolean);
+    if (!lines.length) {
+      sessionStorage.removeItem('checkout_items');
+      renderEmpty('勾选的商品已不在购物车中。<br>', '<a class="back-link" href="/cart.html">重新去购物车勾选</a>');
+      return;
+    }
+    renderDetail();
+  } catch (e) {
+    if (e.status === 401) {
+      clearBuyerSession();
+      renderEmpty('登录已失效，请重新登录<br>', '<a class="back-link" href="/login.html?next=%2Fcheckout.html">去登录</a>');
+      return;
+    }
+    renderEmpty(esc(e.message));
+  }
+}
+
+init();

@@ -2,12 +2,16 @@ package com.group1.onlineshop.service;
 
 import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.Intent;
+import com.group1.onlineshop.entity.Order;
+import com.group1.onlineshop.entity.OrderItem;
 import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.ProductImage;
 import com.group1.onlineshop.entity.Seller;
 import com.group1.onlineshop.exception.BizException;
 import com.group1.onlineshop.repository.BuyerRepository;
 import com.group1.onlineshop.repository.IntentRepository;
+import com.group1.onlineshop.repository.OrderItemRepository;
+import com.group1.onlineshop.repository.OrderRepository;
 import com.group1.onlineshop.repository.ProductImageRepository;
 import com.group1.onlineshop.repository.ProductRepository;
 import com.group1.onlineshop.repository.SellerRepository;
@@ -21,14 +25,22 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * 卖家端服务：登录鉴权、修改密码、工作台总览、历史商品与意向流水查询。
- * 业务规则逐条翻译自原型 prototype/single-seller-queue-trade/server.js 与 docs/design/接口设计.md，规则未做改动。
+ * 卖家端服务：登录鉴权、修改密码、工作台总览、商品列表、历史商品（按订单口径）。
+ *
+ * <p><b>迭代 3 · L3-4 历史商品改按订单</b>（FR-S8）：历史商品档案不再统计意向流水，
+ * 改为订单口径——累计成交件数（仅 COMPLETED）、最后成交时间（COMPLETED 订单的 {@code createdAt}，
+ * 按 SRS 口径 P1 订单没有 completedAt）、关联订单明细（只列终态：交易完成 / 已取消）。
+ * 旧 {@code intentCount} 出参随 W3-5「意向与队列整套删除」一并废止。
  */
 @Service
 @RequiredArgsConstructor
@@ -39,6 +51,8 @@ public class SellerService {
     private final IntentRepository intentRepository;
     private final ProductImageRepository productImageRepository;
     private final BuyerRepository buyerRepository;
+    private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
 
     /** BCrypt 编码器：登录校验与修改密码后重新编码（BCrypt 自带随机盐） */
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
@@ -241,28 +255,46 @@ public class SellerService {
     }
 
     /**
-     * 历史商品列表（分页）。
-     * 业务规则：只查已下架（OFF_SHELF）商品，按 closedAt 倒序，每页 10 条；
-     * page 从 1 开始，越界时取最后一页；返回 {page, totalPages, total, items[]}，
-     * items 含 intentCount（该商品全部意向数，含终态）。
+     * 历史商品列表（分页，L3-4 订单口径）。
+     *
+     * <p>规则：只查已下架（OFF_SHELF）商品（含售罄自动下架）；按<b>最后成交时间</b>倒序
+     * （FR-S8；无成交的排最后，同时间按 closedAt、id 倒序兜底）；每页 10 条，page 从 1 起、越界取末页。
+     *
+     * <p>返回 {page, totalPages, total, items[]}；每项
+     * {id, name, price, imageUrl, publishedAt, closedAt, completedQuantity, lastDealAt}——
+     * completedQuantity 只累计 COMPLETED 订单的件数；lastDealAt 取 COMPLETED 订单的 createdAt（SRS 口径）。
+     * 旧 intentCount 出参已废止（L3-4 / W3-5）。
      */
     public Map<String, Object> history(String token, Integer page) {
         requireAuth(token);
-        long total = productRepository.countByStatus(Product.Status.OFF_SHELF);
-        int totalPages = (int) Math.max(1, (total + historyPageSize - 1) / historyPageSize);
+        List<Product> products = productRepository.findByStatusOrderByCreatedAtDesc(Product.Status.OFF_SHELF);
+        Map<Long, DealStats> stats = dealStatsByProduct();
+
+        // 最后成交时间倒序；无成交的排最后（nullsLast），再按下架时间、id 倒序兜底
+        products.sort(Comparator
+                .comparing((Product p) -> lastDealAt(stats, p), Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(Product::getClosedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(Product::getId, Comparator.reverseOrder()));
+
+        int pageSize = Math.max(1, historyPageSize);
+        int total = products.size();
+        int totalPages = (int) Math.max(1, (total + pageSize - 1) / pageSize);
         int cur = Math.min(Math.max(1, page == null ? 1 : page), totalPages);
-        Pageable pageable = PageRequest.of(cur - 1, historyPageSize, Sort.by(Sort.Direction.DESC, "closedAt"));
+        int from = Math.min((cur - 1) * pageSize, total);
+        int to = Math.min(from + pageSize, total);
 
         List<Map<String, Object>> items = new ArrayList<>();
-        for (Product p : productRepository.findByStatus(Product.Status.OFF_SHELF, pageable)) {
+        for (Product p : products.subList(from, to)) {
+            DealStats s = stats.get(p.getId());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", p.getId());
             m.put("name", p.getName());
             m.put("price", p.getPrice());
-            m.put("imageUrl", p.getImage() == null ? null : "/uploads/" + p.getImage());
+            m.put("imageUrl", mainImageUrl(p));
             m.put("publishedAt", p.getCreatedAt());
             m.put("closedAt", p.getClosedAt());
-            m.put("intentCount", intentRepository.findByProductIdOrderBySubmittedAtAsc(p.getId()).size());
+            m.put("completedQuantity", s == null ? 0 : s.completedQuantity());
+            m.put("lastDealAt", s == null ? null : s.lastDealAt());
             items.add(m);
         }
 
@@ -275,9 +307,13 @@ public class SellerService {
     }
 
     /**
-     * 历史商品详情与意向流水。
-     * 业务规则：只允许查看已下架（OFF_SHELF）商品，否则 404「历史商品不存在」；
-     * 意向流水按提交时间正序返回，绝对不含口令码 code；只读，无修改/删除。
+     * 历史商品详情与关联订单明细（L3-4 订单口径，SRS FR-S8 / US-06）。
+     *
+     * <p>规则：只允许查看已下架（OFF_SHELF）商品，否则 404「历史商品不存在」；
+     * 关联订单只返回<b>终态订单</b>（交易完成 / 已取消，二值展示，不显示失败与口令码），
+     * 按下单时间倒序；每条含 {orderId, orderNo, buyerUsername, quantity, unitPrice, totalAmount, result, createdAt}；
+     * 时间统一取 {@code createdAt}（P1 订单没有 completedAt / cancelledAt）；
+     * 单价取商品当前价（FR-C11 不设价格快照）；只读，无修改/删除。
      */
     public Map<String, Object> historyDetail(String token, long id) {
         requireAuth(token);
@@ -287,29 +323,103 @@ public class SellerService {
             throw new BizException("历史商品不存在", 404);
         }
 
+        List<OrderItem> links = orderItemRepository.findByProductId(product.getId());
+        Map<Long, Integer> quantityByOrder = links.stream()
+                .collect(Collectors.toMap(OrderItem::getOrderId, OrderItem::getQuantity, Integer::sum));
+        // 历史档案只收终态订单：交易完成 / 已取消（进行中订单待终态后再进入档案）
+        List<Order> orders = orderRepository.findAllById(quantityByOrder.keySet()).stream()
+                .filter(order -> order.getStatus() == Order.Status.COMPLETED
+                        || order.getStatus() == Order.Status.CANCELLED)
+                .toList();
+        orders = new ArrayList<>(orders);
+        orders.sort(Comparator.comparing(Order::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(Order::getId, Comparator.reverseOrder()));
+
+        Map<Long, Buyer> buyers = buyerRepository.findAllById(
+                        orders.stream().map(Order::getBuyerId).distinct().toList())
+                .stream().collect(Collectors.toMap(Buyer::getId, b -> b));
+
+        List<Map<String, Object>> orderJson = new ArrayList<>();
+        int completedQuantity = 0;
+        LocalDateTime lastDealAt = null;
+        for (Order order : orders) {
+            int quantity = quantityByOrder.getOrDefault(order.getId(), 0);
+            boolean completed = order.getStatus() == Order.Status.COMPLETED;
+            if (completed) {
+                completedQuantity += quantity;
+                LocalDateTime dealAt = order.getCreatedAt();
+                if (lastDealAt == null || dealAt.isAfter(lastDealAt)) {
+                    lastDealAt = dealAt;
+                }
+            }
+            Buyer buyer = buyers.get(order.getBuyerId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderId", order.getId());
+            row.put("orderNo", order.getOrderNo());
+            row.put("buyerUsername", buyer == null ? "" : buyer.getUsername());
+            row.put("quantity", quantity);
+            row.put("unitPrice", product.getPrice());
+            row.put("totalAmount", order.getTotalAmount());
+            // 二值结果（FR-D4 口径）：交易完成 / 已取消
+            row.put("result", completed ? "交易完成" : "已取消");
+            row.put("createdAt", order.getCreatedAt());
+            orderJson.add(row);
+        }
+
         Map<String, Object> productJson = new LinkedHashMap<>();
         productJson.put("id", product.getId());
         productJson.put("name", product.getName());
         productJson.put("description", product.getDescription());
         productJson.put("price", product.getPrice());
-        productJson.put("imageUrl", product.getImage() == null ? null : "/uploads/" + product.getImage());
+        productJson.put("imageUrl", mainImageUrl(product));
         productJson.put("publishedAt", product.getCreatedAt());
         productJson.put("closedAt", product.getClosedAt());
-
-        List<Map<String, Object>> intents = new ArrayList<>();
-        for (Intent it : intentRepository.findByProductIdOrderBySubmittedAtAsc(product.getId())) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("name", it.getName());
-            m.put("phone", it.getPhone());
-            m.put("submittedAt", it.getSubmittedAt());
-            m.put("status", it.getStatus().name().toLowerCase());
-            intents.add(m); // 口令码不进历史
-        }
+        productJson.put("completedQuantity", completedQuantity);
+        productJson.put("lastDealAt", lastDealAt);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("product", productJson);
-        result.put("intents", intents);
+        result.put("orders", orderJson);
         return result;
+    }
+
+    /** 商品成交统计：累计成交件数 + 最后成交时间（L3-4） */
+    private record DealStats(int completedQuantity, LocalDateTime lastDealAt) {
+    }
+
+    /** 聚合 COMPLETED 订单的成交件数与最后成交时间；无成交返回空 Map */
+    private Map<Long, DealStats> dealStatsByProduct() {
+        List<Order> completedOrders = orderRepository.findAll().stream()
+                .filter(order -> order.getStatus() == Order.Status.COMPLETED)
+                .toList();
+        if (completedOrders.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<OrderItem>> itemsByOrder = orderItemRepository
+                .findByOrderIdIn(completedOrders.stream().map(Order::getId).toList())
+                .stream().collect(Collectors.groupingBy(OrderItem::getOrderId));
+
+        Map<Long, Integer> quantity = new HashMap<>();
+        Map<Long, LocalDateTime> lastDeal = new HashMap<>();
+        for (Order order : completedOrders) {
+            // SRS 口径：P1 订单没有 completedAt/cancelledAt，时间统一取 createdAt
+            LocalDateTime dealAt = order.getCreatedAt();
+            for (OrderItem item : itemsByOrder.getOrDefault(order.getId(), List.of())) {
+                quantity.merge(item.getProductId(), item.getQuantity(), Integer::sum);
+                lastDeal.merge(item.getProductId(), dealAt,
+                        (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        Map<Long, DealStats> stats = new HashMap<>();
+        for (Map.Entry<Long, Integer> entry : quantity.entrySet()) {
+            stats.put(entry.getKey(), new DealStats(entry.getValue(), lastDeal.get(entry.getKey())));
+        }
+        return stats;
+    }
+
+    private LocalDateTime lastDealAt(Map<Long, DealStats> stats, Product product) {
+        DealStats s = stats.get(product.getId());
+        return s == null ? null : s.lastDealAt();
     }
 
     /**

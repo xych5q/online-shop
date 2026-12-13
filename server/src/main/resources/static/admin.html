@@ -40,6 +40,7 @@
   <div id="adminBody" style="display:none">
     <div class="tabs">
       <button class="active" data-tab="current">当前商品</button>
+      <button data-tab="orders">订单管理</button>
       <button data-tab="categories">类别管理</button>
       <button data-tab="customers">客户</button>
       <button data-tab="history">历史记录</button>
@@ -52,6 +53,10 @@
       <div class="card" id="opsCard" style="display:none"></div>
       <div class="card" id="queueCard"></div>
       <div class="card" id="pendingCard" style="display:none"></div>
+    </div>
+
+    <div id="tab-orders" style="display:none">
+      <div class="card" id="ordersCard"></div>
     </div>
 
     <div id="tab-categories" style="display:none">
