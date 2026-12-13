@@ -117,4 +117,15 @@ public class Order {
     /** 退款流水号（FR-P4，原路退回，取消与退款一体动作） */
     @Column(length = 80)
     private String refundSerialNo;
+
+    /** 配送费（FR-X1，满 100 元免、未满固定 8 元，后台可配；买家承担）。null 表示迭代 1 至 3 旧单无此明细 */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal shippingFee;
+
+    /** 优惠金额（FR-X2 会员折扣、FR-X4 生日礼遇、FR-X5 新客立减；只作用于商品金额）。null 表示旧单无此明细 */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal discountAmount;
+
+    // 订单实付口径（SRS 4.4）：实付总额 = 商品金额 + shippingFee − discountAmount，存于 totalAmount。
+    // 运费不参与售后退款（FR-A4、C26）。旧单两字段为 null 时按 0 处理，实付即商品金额。
 }
