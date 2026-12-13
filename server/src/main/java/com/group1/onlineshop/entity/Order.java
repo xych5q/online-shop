@@ -1,22 +1,32 @@
 package com.group1.onlineshop.entity;
 
+import com.group1.onlineshop.domain.valueobject.Carrier;
+import com.group1.onlineshop.domain.valueobject.PaymentMethod;
+import com.group1.onlineshop.domain.valueobject.PaymentRecord;
+import com.group1.onlineshop.domain.valueobject.TrackingNo;
+import com.group1.onlineshop.exception.OrderStateException;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 订单：买家从购物车勾选多件提交后生成的一笔交易记录，含多条 {@link OrderItem} 明细，
  * 整单共用一套状态（SRS FR-D7、D5）。下单时按件数扣减库存，取消时按原件数回补。
  *
- * <p><b>订单状态机</b>（SRS 4.2、FR-S6）：五个状态严格单向线性推进，不允许回退；
- * 另有终态「已取消」（客户在前三个状态取消，或商家在交易完成前取消）。
+ * <p><b>订单状态机 v4</b>（SRS v1.8 §4.2、W4-1）：七个业务状态严格单向线性推进，不允许回退；
+ * 另有终态「已取消」。客户下单后系统自动进入待支付，支付成功进入已支付，商家推进到开始发货后
+ * 由客户确认收货才进入交易完成（商家不标记完成）。
  * <pre>
- * PLACED 客户下单 → CONFIRMED 商家确认 → PREPARED 备货完成 → SHIPPING 开始发货 → COMPLETED 交易完成
- *    \                  \                    \
- *     +------------------+--------------------+--------→ CANCELLED 已取消（终态）
+ * PLACED 下单 → PENDING_PAYMENT 待支付 → PAID 已支付 → CONFIRMED 商家确认 → PREPARED 备货完成 → SHIPPING 开始发货 → COMPLETED 交易完成
+ *    \              \                    \              \                  \                  \
+ *     +--------------+--------------------+--------------+------------------+------------------+→ CANCELLED 已取消（终态）
  * </pre>
- * 开始发货只是标记线下交付起点，客户自此不可取消；商家可取消至交易完成前。
+ * 客户取消窗口为前五态（含已支付，原路退款），商家取消窗口为交易完成前全部状态（含 SHIPPING）；
+ * 待支付超时是唯一系统自动取消场景。迭代 3 的「5 业务态」口径由本版替换，归档页不改。
  *
  * <p>最终结果只有「交易完成」或「已取消」二值（SRS FR-D4），「失败」不再保留；
  * 由状态推导（COMPLETED→交易完成，CANCELLED→已取消），故不单独存字段。
@@ -34,17 +44,21 @@ import java.time.LocalDateTime;
 public class Order {
 
     public enum Status {
-        /** 客户下单 */
+        /** 客户下单，库存已按件扣减 */
         PLACED,
+        /** 待支付，下单后系统自动进入；超时可自动取消 */
+        PENDING_PAYMENT,
+        /** 已支付，支付成功自动进入；不重复扣库存 */
+        PAID,
         /** 商家确认 */
         CONFIRMED,
         /** 备货完成 */
         PREPARED,
-        /** 开始发货（客户自此不可取消） */
+        /** 开始发货（客户自此不可取消，商家仍可取消） */
         SHIPPING,
-        /** 交易完成（终态，不产生库存动作） */
+        /** 交易完成（终态，由客户确认收货触发，不产生库存动作） */
         COMPLETED,
-        /** 已取消（终态，库存按原件数回补） */
+        /** 已取消（终态，库存按原件数回补，已支付原路退款） */
         CANCELLED
     }
 
@@ -128,4 +142,144 @@ public class Order {
 
     // 订单实付口径（SRS 4.4）：实付总额 = 商品金额 + shippingFee − discountAmount，存于 totalAmount。
     // 运费不参与售后退款（FR-A4、C26）。旧单两字段为 null 时按 0 处理，实付即商品金额。
+
+    // ============================================================================
+    // 迭代 4 W4-1 / W4-2 / W4-4 领域行为（王振涛）
+    // 新增流转一律走下列业务方法；@Data 的 setter 仅为 JPA 与迭代 1~3 既有测试夹具保留，
+    // 迭代 4 应用服务不再用 setter 改状态。非法流转抛 OrderStateException。
+    // ============================================================================
+
+    /** 客户取消窗口：前五态（含已支付，需原路退款）。 */
+    private static final Set<Status> CUSTOMER_CANCELLABLE =
+            Set.of(Status.PLACED, Status.PENDING_PAYMENT, Status.PAID, Status.CONFIRMED, Status.PREPARED);
+
+    /** 商家取消窗口：交易完成前全部状态，含 SHIPPING。 */
+    private static final Set<Status> SELLER_CANCELLABLE =
+            Set.of(Status.PLACED, Status.PENDING_PAYMENT, Status.PAID, Status.CONFIRMED,
+                    Status.PREPARED, Status.SHIPPING);
+
+    /** 已支付态集合：取消时需要原路退款并写退款流水号。 */
+    private static final Set<Status> PAID_STATES =
+            Set.of(Status.PAID, Status.CONFIRMED, Status.PREPARED, Status.SHIPPING);
+
+    /** 领域事件缓冲：与状态变更写在一起，由应用服务 pull 后走独立事务，不依赖 Spring Event。 */
+    @Transient
+    private final transient List<Object> domainEvents = new ArrayList<>();
+
+    public record OrderPlacedEvent(Long orderId) { }
+
+    public record OrderPaidEvent(Long orderId, PaymentRecord paymentRecord) { }
+
+    public record OrderShippedEvent(Long orderId, Carrier carrier, TrackingNo trackingNo) { }
+
+    public record OrderCancelledEvent(Long orderId, Status fromStatus) { }
+
+    /** 取出并清空聚合事件，应用服务在事务提交后按序发布。 */
+    public List<Object> pullEvents() {
+        List<Object> events = List.copyOf(domainEvents);
+        domainEvents.clear();
+        return events;
+    }
+
+    /** O0：订单落库后标记初始态并登记下单事件。 */
+    public void markPlaced() {
+        if (status != Status.PLACED) {
+            throw new OrderStateException("订单已不在初始态：" + status);
+        }
+        domainEvents.add(new OrderPlacedEvent(id));
+    }
+
+    /** O1：下单成功后系统自动进入待支付。 */
+    public void awaitPayment() {
+        requireStatus(Status.PLACED, "仅客户下单态可进入待支付");
+        status = Status.PENDING_PAYMENT;
+    }
+
+    /** P1：支付成功。渠道在成功后固定，不重复扣库存。 */
+    public void pay(PaymentMethod method, PaymentRecord record) {
+        requireStatus(Status.PENDING_PAYMENT, "仅待支付订单可支付");
+        if (method == null || record == null || record.method() != method) {
+            throw new OrderStateException("支付渠道与支付记录不一致");
+        }
+        if (totalAmount == null || record.amount() == null
+                || record.amount().amount().compareTo(totalAmount) != 0) {
+            throw new OrderStateException("支付金额与订单实付金额不一致");
+        }
+        this.paymentMethod = method.name();
+        this.paymentSerialNo = record.serialNo();
+        this.paidAt = record.paidAt();
+        this.status = Status.PAID;
+        domainEvents.add(new OrderPaidEvent(id, record));
+    }
+
+    /** A1/A2：商家逐级推进，仅 PAID→CONFIRMED、CONFIRMED→PREPARED。 */
+    public void advanceTo(Status next) {
+        boolean allowed = (status == Status.PAID && next == Status.CONFIRMED)
+                || (status == Status.CONFIRMED && next == Status.PREPARED);
+        if (!allowed) {
+            throw new OrderStateException("商家仅可从已支付逐级推进到备货完成，当前状态：" + status);
+        }
+        status = next;
+    }
+
+    /** A3：商家发货，写运单信息并发 OrderShippedEvent，交由独立事务创建/推进配送。 */
+    public void ship(Carrier carrier, TrackingNo trackingNo) {
+        requireStatus(Status.PREPARED, "仅备货完成订单可发货");
+        if (carrier == null || trackingNo == null) {
+            throw new OrderStateException("发货必须选快递公司并录运单号");
+        }
+        status = Status.SHIPPING;
+        domainEvents.add(new OrderShippedEvent(id, carrier, trackingNo));
+    }
+
+    /** R1：客户确认收货，仅 SHIPPING 且本人订单；不要求物流已签收。 */
+    public void confirmReceipt(Long operatorBuyerId) {
+        requireStatus(Status.SHIPPING, "仅开始发货订单可确认收货");
+        if (operatorBuyerId == null || !operatorBuyerId.equals(buyerId)) {
+            throw new OrderStateException("仅下单客户可确认收货");
+        }
+        status = Status.COMPLETED;
+    }
+
+    /** C1 客户取消：前五态；已支付单必须带原路退款流水号。 */
+    public void cancelByCustomer(String refundSerialNo) {
+        cancel(CUSTOMER_CANCELLABLE, refundSerialNo);
+    }
+
+    /** C2 商家取消：交易完成前全部状态；含 SHIPPING。 */
+    public void cancelBySeller(String refundSerialNo) {
+        cancel(SELLER_CANCELLABLE, refundSerialNo);
+    }
+
+    /** C3 待支付超时：唯一系统自动取消场景；未支付故无退款。 */
+    public void cancelOnPaymentTimeout() {
+        requireStatus(Status.PENDING_PAYMENT, "仅待支付订单可超时自动取消");
+        cancel(Set.of(Status.PENDING_PAYMENT), null);
+    }
+
+    /** 当前是否处于需要原路退款的已支付态。 */
+    public boolean isPaidState() {
+        return PAID_STATES.contains(status);
+    }
+
+    private void cancel(Set<Status> allowed, String refundSerialNo) {
+        if (!allowed.contains(status)) {
+            throw new OrderStateException("当前状态不可取消：" + status);
+        }
+        Status from = status;
+        if (isPaidState()) {
+            if (refundSerialNo == null || refundSerialNo.isBlank()) {
+                throw new OrderStateException("已支付订单取消必须记录原路退款流水号");
+            }
+            this.refundSerialNo = refundSerialNo.trim();
+        }
+        status = Status.CANCELLED;
+        domainEvents.add(new OrderCancelledEvent(id, from));
+    }
+
+    private void requireStatus(Status expected, String message) {
+        if (status != expected) {
+            throw new OrderStateException(message + "，当前状态：" + status);
+        }
+    }
 }
