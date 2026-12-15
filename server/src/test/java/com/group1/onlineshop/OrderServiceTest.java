@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -101,7 +102,7 @@ class OrderServiceTest {
         Seller seller = sellerRepository.findByUsername("admin").orElseGet(Seller::new);
         seller.setUsername("admin");
         if (seller.getPasswordHash() == null) {
-            seller.setPasswordHash("x");
+            seller.setPasswordHash(new BCryptPasswordEncoder().encode("seller123"));
         }
         seller.setToken(TOKEN_S);
         sellerRepository.save(seller);
