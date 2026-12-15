@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -191,6 +192,43 @@ class ShipmentApiTest {
         mockMvc.perform(get("/api/orders/" + orderId + "/shipment").header("X-Token", "buyer-token-2"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("无权查看该订单"));
+    }
+
+    /** 用例 7（联调）：/ship 端点 → OrderShippedEvent → 独立事务自动创建 Shipment。 */
+    @Test
+    void 发货端点经事件创建配送单() throws Exception {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setStatus(Order.Status.PREPARED);
+        orderRepository.save(order);
+        String token = login();
+
+        mockMvc.perform(post("/api/seller/orders/" + orderId + "/ship")
+                        .header("X-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"carrier\":\"ZHONGTO\",\"trackingNo\":\"ZT8888888888\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SHIPPING"));
+
+        assertEquals(Order.Status.SHIPPING, orderRepository.findById(orderId).orElseThrow().getStatus());
+        mockMvc.perform(get("/api/seller/orders/" + orderId + "/shipment").header("X-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shipment.shipped").value(true))
+                .andExpect(jsonPath("$.shipment.status").value("PICKED"))
+                .andExpect(jsonPath("$.shipment.carrier").value("ZHONGTO"))
+                .andExpect(jsonPath("$.shipment.trackingNo").value("ZT8888888888"))
+                .andExpect(jsonPath("$.shipment.traces[0].operator").value("SELLER"));
+    }
+
+    /** 用例 8（联调）：确认收货仅 SHIPPING 可调用，完成后订单 COMPLETED 且终态不可再确认。 */
+    @Test
+    void 确认收货仅开始发货订单() throws Exception {
+        mockMvc.perform(post("/api/orders/" + orderId + "/confirm-receipt").header("X-Token", buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertEquals(Order.Status.COMPLETED, orderRepository.findById(orderId).orElseThrow().getStatus());
+
+        mockMvc.perform(post("/api/orders/" + orderId + "/confirm-receipt").header("X-Token", buyerToken))
+                .andExpect(status().isBadRequest());
     }
 
     // ---------- 辅助 ----------
