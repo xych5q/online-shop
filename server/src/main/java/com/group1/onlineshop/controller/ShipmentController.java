@@ -1,6 +1,6 @@
 package com.group1.onlineshop.controller;
 
-import com.group1.onlineshop.service.ShipmentService;
+import com.group1.onlineshop.application.ShipmentQueryService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,12 +23,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ShipmentController {
 
-    private final ShipmentService shipmentService;
+    private final ShipmentQueryService shipmentQueryService;
 
     /** 买家查物流：校验订单归属；已签收后轨迹保留可查（FR-L5）。 */
     @GetMapping("/api/orders/{orderId}/shipment")
     public Map<String, Object> buyerView(HttpServletRequest request, @PathVariable long orderId) {
-        return shipmentService.buyerView(token(request), orderId);
+        return shipmentQueryService.buyerView(token(request), orderId);
     }
 
     private String token(HttpServletRequest request) {
