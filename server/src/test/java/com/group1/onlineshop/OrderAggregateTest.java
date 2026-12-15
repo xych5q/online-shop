@@ -2,6 +2,7 @@ package com.group1.onlineshop;
 
 import com.group1.onlineshop.domain.port.PaymentPort;
 import com.group1.onlineshop.domain.valueobject.Carrier;
+import com.group1.onlineshop.domain.valueobject.MemberLevel;
 import com.group1.onlineshop.domain.valueobject.Money;
 import com.group1.onlineshop.domain.valueobject.PaymentMethod;
 import com.group1.onlineshop.domain.valueobject.PaymentRecord;
@@ -9,6 +10,7 @@ import com.group1.onlineshop.domain.valueobject.TrackingNo;
 import com.group1.onlineshop.entity.Order;
 import com.group1.onlineshop.exception.OrderStateException;
 import com.group1.onlineshop.infrastructure.payment.MockPaymentAdapter;
+import com.group1.onlineshop.service.OrderQueryService;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -171,5 +173,58 @@ class OrderAggregateTest {
                 () -> order(Order.Status.PAID, "100.00").confirmReceipt(7L));
         assertThrows(OrderStateException.class,
                 () -> order(Order.Status.SHIPPING, "100.00").confirmReceipt(8L));
+    }
+
+    // ------------------------------------------------ 累计消费实时汇总（订单域只读口径 W4-4 追加）
+
+    @Test
+    void 累计消费只累加COMPLETED订单的实付金额() {
+        Order c1 = order(Order.Status.COMPLETED, "258.00");
+        Order c2 = order(Order.Status.COMPLETED, "100.00");
+        Money spent = OrderQueryService.sumOf(List.of(c1, c2));
+        assertEquals(new Money(new BigDecimal("358.00")), spent);
+    }
+
+    @Test
+    void 累计消费排除非COMPLETED状态含取消与在途() {
+        Order completed = order(Order.Status.COMPLETED, "88.00");
+        List<Order> mixed = List.of(
+                completed,
+                order(Order.Status.PAID, "500.00"),
+                order(Order.Status.SHIPPING, "400.00"),
+                order(Order.Status.PREPARED, "300.00"),
+                order(Order.Status.PLACED, "200.00"),
+                order(Order.Status.PENDING_PAYMENT, "100.00"));
+        assertEquals(new Money(new BigDecimal("88.00")), OrderQueryService.sumOf(mixed));
+
+        Order cancelled = order(Order.Status.CANCELLED, "999.00");
+        assertEquals(new Money(new BigDecimal("88.00")),
+                OrderQueryService.sumOf(List.of(completed, cancelled)));
+    }
+
+    @Test
+    void 累计消费无订单与空集合返回零且不返回null() {
+        assertEquals(Money.ZERO, OrderQueryService.sumOf(List.of()));
+        assertEquals(Money.ZERO, OrderQueryService.sumOf(null));
+        assertNotNull(OrderQueryService.sumOf(null));
+    }
+
+    @Test
+    void 累计消费按totalAmount口径与运费折扣字段无关() {
+        // totalAmount 已是实付（含运费−折扣）；sumOf 应只认它，不读 shippingFee/discountAmount
+        Order o = order(Order.Status.COMPLETED, "105.50");
+        o.setShippingFee(new BigDecimal("8.00"));
+        o.setDiscountAmount(new BigDecimal("10.00"));
+        assertEquals(new Money(new BigDecimal("105.50")), OrderQueryService.sumOf(List.of(o)));
+    }
+
+    @Test
+    void 累计消费结果可直接喂给会员等级判定门槛() {
+        Order gold = order(Order.Status.COMPLETED, "5000.00");
+        Order silver = order(Order.Status.COMPLETED, "1000.00");
+        assertEquals(MemberLevel.Level.GOLD,
+                MemberLevel.fromTotalSpent(OrderQueryService.sumOf(List.of(gold))).level());
+        assertEquals(MemberLevel.Level.SILVER,
+                MemberLevel.fromTotalSpent(OrderQueryService.sumOf(List.of(silver))).level());
     }
 }

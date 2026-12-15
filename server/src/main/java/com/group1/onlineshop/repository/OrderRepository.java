@@ -30,4 +30,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /** 指定状态的订单（推进、批量取消预校验用） */
     List<Order> findAllByStatus(Order.Status status);
+
+    /**
+     * 累计消费汇总：按买家取指定状态的订单（只读，个性化会员等级判定用）。
+     * 汇总口径（只算 COMPLETED、金额取 totalAmount）在 OrderQueryService 纯函数中统一，仓储只负责取数。
+     */
+    List<Order> findAllByBuyerIdAndStatus(Long buyerId, Order.Status status);
 }
