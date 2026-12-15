@@ -1,5 +1,6 @@
 package com.group1.onlineshop.service;
 
+import com.group1.onlineshop.domain.valueobject.Address;
 import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.CartItem;
 import com.group1.onlineshop.entity.Order;
@@ -78,8 +79,19 @@ public class OrderService {
     private final BuyerService buyerService;
     private final SellerService sellerService;
     private final ProductService productService;
+    private final AddressBookService addressBookService;
 
     // ---------------------------------------------------------------- 下单 O0
+
+    /**
+     * 从购物车勾选多件提交下单（O0 转移，US-26）——不带收货地址的旧入口。
+     *
+     * @see #placeOrder(String, List, Long) 迭代 4 · D4-3 起有了地址簿，前端可带 addressId
+     */
+    @Transactional
+    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items) {
+        return placeOrder(token, items, null);
+    }
 
     /**
      * 从购物车勾选多件提交下单（O0 转移，US-26）。
@@ -88,9 +100,14 @@ public class OrderService {
      * 整单回滚，G16）→ 生成一笔订单 + 多条明细（FR-D7/B.2.3-1）→ 已勾选条目移出购物车、
      * 未勾选保留（G13/B.2.3-6）。扣至 0 的商品由 deductStock 内部自动下架（FR-C4）。
      * 加购阶段不校验库存、不预占、无快照——校验只发生在本方法（B.2.2-4/5）。
+     *
+     * <p><b>迭代 4 · D4-3 地址快照（FR-L2 / C.2.3）</b>：{@code addressId} 非空时把该地址的
+     * 五个字段抄进 {@code order.receiver_*}，之后改地址或删地址都不影响已下单；
+     * 为空时保持迭代 3 口径（{@code location} 记买家注册时的默认交易地点，快照列留空），
+     * 前端不传也能下单。越权地址（不属于本人）按 404「地址不存在」拦截。
      */
     @Transactional
-    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items) {
+    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items, Long addressId) {
         Buyer buyer = buyerService.requireAuth(token);
         if (items == null || items.isEmpty()) {
             throw new BizException("下单明细不能为空");
@@ -134,6 +151,15 @@ public class OrderService {
         order.setOrderNo(nextOrderNo());
         order.setBuyerId(buyer.getId());
         order.setLocation(buyer.getDefaultLocation());
+        // 迭代 4 · D4-3：有 addressId 就把地址簿内容快照进订单（FR-L2，整单共用一个地址）
+        Address snapshot = addressBookService.requireSnapshot(buyer, addressId);
+        if (snapshot != null) {
+            order.setReceiverName(snapshot.receiver());
+            order.setReceiverPhone(snapshot.phone());
+            order.setReceiverProvince(snapshot.province());
+            order.setReceiverCity(snapshot.city());
+            order.setReceiverDetail(snapshot.detail());
+        }
         order.setTotalAmount(totalAmount);
         order.setStatus(Order.Status.PLACED);
         orderRepository.save(order);
