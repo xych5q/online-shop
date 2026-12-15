@@ -577,3 +577,126 @@ body {
 }
 .order-no-cell { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .order-items-cell { font-size: 12px; color: var(--text-2); min-width: 160px; }
+
+/* ============================================================================
+   迭代 4 · 前端新增样式（J4-1 支付页 / J4-2 收货地址 / J4-3 售后）
+   沿用迭代 1~3 的变量与圆角，不引入新的设计语言
+   ============================================================================ */
+
+/* ---------- 公共 ---------- */
+.mock-badge {
+  position: fixed; right: 14px; bottom: 14px; z-index: 60;
+  padding: 6px 12px; border-radius: 999px; font-size: 12px;
+  background: #fdf0dd; color: #b26a00; border: 1px solid #f3dfbe; box-shadow: var(--shadow);
+}
+.hint { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+.hint b { color: var(--text); }
+.kv-mini { font-size: 12px; color: var(--text-2); margin-right: 10px; }
+.order-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 订单 7 状态中新增的两态（待支付 / 已支付）；枚举名待 W4-1 定稿，样式先就位 */
+.st-pending { background: #fff3e0; color: #a15c00; }
+.st-paid    { background: #e6f4ff; color: #0b5ba8; }
+
+/* 物流四态（严格单向，前端不提供回退） */
+.sp-none        { background: #eceef2; color: #6b7280; }
+.sp-collected   { background: #eef3fe; color: #1e4fa8; }
+.sp-transit     { background: #e6f4ff; color: #0b5ba8; }
+.sp-delivering  { background: #fdf0dd; color: #b26a00; }
+.sp-delivered   { background: #e1f5e6; color: #22803c; }
+
+/* ---------- 支付页（J4-1） ---------- */
+.pay-order-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pay-total {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  margin-top: 12px; font-size: 13px; color: var(--text-2);
+}
+.pay-total-amount { color: var(--text); font-size: 14px; }
+.pay-total-amount b { color: var(--danger); font-size: 20px; }
+.pay-channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.pay-channel {
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px;
+  background: #fff; cursor: pointer; text-align: left; font-family: inherit;
+  transition: border-color .15s, background .15s;
+}
+.pay-channel:hover { border-color: var(--primary); background: #f7f9ff; }
+.pay-channel.active { border-color: var(--primary); background: #eef3fe; }
+.pay-channel-name { font-size: 14px; font-weight: 600; color: var(--text); }
+.pay-channel-hint { font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.pay-channel-check { font-size: 12px; color: var(--primary); }
+.pay-ops { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.pay-amount { font-size: 13px; color: var(--text-2); }
+.pay-amount b { color: var(--danger); font-size: 20px; }
+
+/* ---------- 收货地址（J4-2） ---------- */
+.addr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.addr-item {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  margin-bottom: 10px; background: #fff;
+}
+.addr-item.is-default { border-color: #c9d8fb; background: #fafbff; }
+.addr-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.addr-name { font-weight: 600; font-size: 14px; }
+.addr-phone { font-size: 13px; color: var(--text-2); }
+.addr-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #e7edfd; color: #1e4fa8; }
+.addr-text { font-size: 13px; margin-top: 6px; line-height: 1.7; }
+.addr-post { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.addr-ops { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.addr-lock { font-size: 12px; color: #b26a00; margin-top: 8px; }
+
+/* ---------- 售后（J4-3） ---------- */
+.as-item {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  margin-bottom: 10px; background: #fff;
+}
+.as-item.is-expired { background: #f6f7f9; opacity: .8; }
+.as-item.picked { border-color: var(--primary); background: #f7f9ff; }
+.as-item-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.as-item-body { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.as-item-name { font-size: 14px; font-weight: 600; }
+.as-item-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+.as-left { font-size: 12px; color: #b26a00; }
+.as-expired { font-size: 12px; color: var(--danger); }
+.as-type-note {
+  font-size: 12px; color: var(--text-2); background: #f7f9fc;
+  border: 1px dashed var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.img-thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.img-thumb {
+  position: relative; width: 84px; height: 84px; border-radius: 8px;
+  overflow: hidden; border: 1px solid var(--border); background: #f4f6fb;
+}
+.img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img-del {
+  position: absolute; top: 2px; right: 2px; width: 20px; height: 20px;
+  border-radius: 50%; border: none; background: rgba(0, 0, 0, .55);
+  color: #fff; font-size: 12px; line-height: 1; cursor: pointer;
+}
+.as-history {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  margin-bottom: 10px; background: #fff;
+}
+.as-history-title { font-size: 14px; font-weight: 600; margin-top: 8px; }
+.as-history-meta { font-size: 12px; color: var(--text-2); margin-top: 4px; }
+.as-history-desc { font-size: 13px; margin-top: 6px; line-height: 1.7; }
+.as-history-result { font-size: 13px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #f7f9fc; }
+.as-pending  { background: #fff3e0; color: #a15c00; }
+.as-approved { background: #e3f5ea; color: var(--success); }
+.as-rejected { background: #fdeaea; color: var(--danger); }
+
+/* ---------- 物流四态进度（J4-1 买家侧 / FR-D14） ---------- */
+.ship-steps { display: flex; align-items: center; gap: 0; margin: 4px 0 6px; }
+.ship-step { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 68px; }
+.ship-dot { width: 10px; height: 10px; border-radius: 50%; background: #dfe4ee; border: 1px solid #cfd6e3; }
+.ship-step.done .ship-dot { background: var(--success); border-color: var(--success); }
+.ship-step.active .ship-dot { background: var(--primary); border-color: var(--primary); box-shadow: 0 0 0 3px #e7edfd; }
+.ship-label { font-size: 12px; color: var(--text-2); }
+.ship-step.active .ship-label { color: var(--primary); font-weight: 600; }
+.ship-step.done .ship-label { color: var(--text); }
+.ship-bar { flex: 1; height: 2px; background: #e6eaf2; margin-bottom: 22px; }
+.ship-tracks { list-style: none; }
+.ship-track-item { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px dashed #eef1f7; font-size: 13px; }
+.ship-track-item:last-child { border-bottom: none; }
+.ship-track-time { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.ship-track-text { color: var(--text); line-height: 1.6; }

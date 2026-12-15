@@ -54,6 +54,8 @@ function renderTopbarUser() {
     box.innerHTML = `你好，<b>${authEsc(name)}</b>
       · <a href="/cart.html">我的购物车</a>
       · <a href="/orders.html">我的订单</a>
+      · <a href="/address.html">收货地址</a>
+      · <a href="/aftersale.html">售后</a>
       · <a href="/favorites.html">我的收藏</a>
       · <a href="/my/history.html">我的历史</a>
       · <a href="#" id="topbarLogout">退出登录</a>`;

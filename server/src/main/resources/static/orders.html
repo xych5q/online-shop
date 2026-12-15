@@ -19,19 +19,33 @@
     </div>
   </div>
 
-  <!-- 我的订单（J3-4 / US-22）：状态机 v3 六值（2026-11-18 组会裁决：PLACED/CONFIRMED/PREPARED/SHIPPING/COMPLETED/CANCELLED）；
+  <!-- 我的订单（迭代 4 · J4-1）：订单状态机 v4 = 7 个业务状态 + 已取消终态，
+       取值与按钮显隐一律走 enums.js（J4Enum.order.status）；
        已取消保留并置灰（G4）；每页 10 条、下单时间倒序（P5）；
-       买家取消窗口 = 前三态（B.1.2-2），开始发货后不可取消 -->
+       买家取消窗口 = 前五态（含已支付，原路退款），开始发货后隐藏取消按钮；
+       开始发货后由买家「确认收货」进入交易完成（商家不标记完成） -->
   <div class="card">
     <a href="/" class="back-link">‹ 返回列表</a>
     <div class="section-title">我的订单</div>
     <div id="ordersBody"><div class="empty">加载中…</div></div>
     <div class="pager" id="pager"></div>
-    <div class="list-note" id="ordersNote">按下单时间倒序，每页 10 条。已取消订单保留并置灰；交易完成前的「客户下单 / 商家确认 / 备货完成」三个状态可以取消，开始发货后不可再取消（取消失效提示以服务端复核为准）。</div>
+    <div class="list-note" id="ordersNote">按下单时间倒序，每页 10 条。已取消订单保留并置灰。「客户下单 / 待支付 / 已支付 / 商家确认 / 备货完成」五个状态可以取消，已支付订单取消后原路退款；开始发货后不再显示取消按钮，改由买家「确认收货」进入交易完成。交易完成后可申请售后；已支付之后可查看物流（未发货显示待发货）。</div>
+  </div>
+</div>
+
+<!-- 物流查询弹窗（FR-D14：未发货只显示待发货、不显示轨迹；签收后轨迹保留可查） -->
+<div class="modal-mask" id="shipMask">
+  <div class="modal">
+    <button class="close-x" data-close="shipMask">×</button>
+    <h3 id="shipTitle">物流信息</h3>
+    <div id="shipBody"></div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
+<script src="/enums.js"></script>
+<script src="/mock-data.js"></script>
+<script src="/common.js"></script>
 <script src="/auth.js"></script>
 <script src="/orders.js"></script>
 </body>

@@ -46,6 +46,9 @@ UNIT_TOTAL=""; UNIT_FAIL=""; UNIT_OK=0
 SRV_OK=0
 P1_NAME="api-smoke-iter2.sh"; P1_PASS=""; P1_FAIL=""; P1_OK=0
 P2_NAME="admin-api-demo.sh";  P2_PASS=""; P2_FAIL=""; P2_OK=0
+# 迭代 4（J4-0）：支付 / 地址 / 售后 / 物流 的接口冒烟脚本由陈星宇 C4-5 统一维护，
+# 本入口只负责「有就跑、没有记待合入」，不在这里写死脚本内容，也不因缺失判定整体失败。
+P3_NAME="api-smoke-iter4.sh"; P3_PASS=""; P3_FAIL=""; P3_OK=0; P3_PENDING=0
 
 cleanup() {
   if [ -n "$SRV_PID" ] && kill -0 "$SRV_PID" 2>/dev/null; then
@@ -134,12 +137,26 @@ echo "==> [3/4] 依次跑接口脚本（BASE=$BASE）"
 run_smoke "$P1_NAME" "P1"
 run_smoke "$P2_NAME" "P2"
 
+# 迭代 4 冒烟（可选）：脚本未合入时记「待合入」，不算失败 —— 迭代 4 刚开工，
+# 支付 / 地址 / 售后 / 物流 接口尚未就绪，脚本自然跑不出通过数。
+if [ "$SRV_OK" -eq 1 ] && [ -f "$ROOT/test-cases/$P3_NAME" ]; then
+  run_smoke "$P3_NAME" "P3"
+else
+  P3_PENDING=1
+  if [ "$SRV_OK" -ne 1 ]; then
+    echo "    跳过 $P3_NAME（服务未就绪）"
+  else
+    echo "    [待合入] $P3_NAME 尚未合入 develop，迭代 4 结束后由陈星宇 C4-5 接入"
+  fi
+fi
+
 # ---------- [4/4] 汇总 ----------
 overall=0
 [ "$UNIT_OK" -eq 1 ] || overall=1
 [ "$SRV_OK"  -eq 1 ] || overall=1
 [ "$P1_OK"   -eq 1 ] || overall=1
 [ "$P2_OK"   -eq 1 ] || overall=1
+if [ "$P3_PENDING" -eq 0 ] && [ "$P3_OK" -ne 1 ]; then overall=1; fi
 
 echo ""
 echo "=============================================================="
@@ -150,6 +167,11 @@ printf ' %-4s %-28s %s\n' "[1]" "JUnit 全量 mvn clean test" "Tests run: $UNIT_
 printf ' %-4s %-28s %s\n' "[2]" "干净库起服务($PORT)" "$([ "$SRV_OK" -eq 1 ] && echo '就绪 √' || echo '未就绪 ×')"
 printf ' %-4s %-28s %s\n' "[3]" "$P1_NAME" "通过 ${P1_PASS} / 失败 ${P1_FAIL} $([ "$P1_OK" -eq 1 ] && echo '√' || echo '×')"
 printf ' %-4s %-28s %s\n' "[3]" "$P2_NAME" "通过 ${P2_PASS} / 失败 ${P2_FAIL} $([ "$P2_OK" -eq 1 ] && echo '√' || echo '×')"
+if [ "$P3_PENDING" -eq 1 ]; then
+  printf ' %-4s %-28s %s\n' "[3]" "$P3_NAME" "待合入（迭代 4 接口未就绪，不计失败）"
+else
+  printf ' %-4s %-28s %s\n' "[3]" "$P3_NAME" "通过 ${P3_PASS} / 失败 ${P3_FAIL} $([ "$P3_OK" -eq 1 ] && echo '√' || echo '×')"
+fi
 echo "--------------------------------------------------------------"
 if [ "$overall" -eq 0 ]; then
   echo " 结果：全部通过"
