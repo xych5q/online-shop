@@ -31,14 +31,19 @@ public class OrderController {
 
     private final OrderService orderService;
 
-    /** 下单：入参 {items:[{productId,quantity}]}（购物车勾选条目）；任一商品不足整单拦截 400。 */
+    /**
+     * 下单：入参 {items:[{productId,quantity}], addressId?}（购物车勾选条目 + 收货地址）；
+     * 任一商品不足整单拦截 400；addressId 缺省时按迭代 3 口径下单（D4-3）。
+     */
     @PostMapping("/api/orders")
     public Map<String, Object> place(HttpServletRequest request,
                                      @RequestBody(required = false) Map<String, Object> body) {
         Object raw = body == null ? null : body.get("items");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = raw instanceof List<?> list ? (List<Map<String, Object>>) list : null;
-        return orderService.placeOrder(token(request), items);
+        Object addressId = body == null ? null : body.get("addressId");
+        Long address = addressId == null ? null : Long.valueOf(String.valueOf(addressId));
+        return orderService.placeOrder(token(request), items, address);
     }
 
     /** 我的订单/历史：?page=1 起，每页 10 条倒序。 */
