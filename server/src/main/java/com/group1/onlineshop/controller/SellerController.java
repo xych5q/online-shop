@@ -1,5 +1,6 @@
 package com.group1.onlineshop.controller;
 
+import com.group1.onlineshop.application.ShipmentQueryService;
 import com.group1.onlineshop.dto.ProductCategoryUpdateRequest;
 import com.group1.onlineshop.dto.ProductPublishRequest;
 import com.group1.onlineshop.dto.ProductStockUpdateRequest;
@@ -41,6 +42,7 @@ public class SellerController {
     private final SellerService sellerService;
     private final ProductService productService;
     private final ShipmentService shipmentService;
+    private final ShipmentQueryService shipmentQueryService;
 
     /**
      * 卖家登录：入参 {username,password}。
@@ -227,7 +229,7 @@ public class SellerController {
     /** 卖家查物流（L4-2）：未发货返回「待发货」视图；已签收后轨迹保留可查。 */
     @GetMapping("/api/seller/orders/{orderId}/shipment")
     public Map<String, Object> sellerShipment(HttpServletRequest request, @PathVariable long orderId) {
-        return shipmentService.sellerView(token(request), orderId);
+        return shipmentQueryService.sellerView(token(request), orderId);
     }
 
     /** 鉴权：token 无效时由 SellerService 抛 401「未登录或登录已失效」 */
