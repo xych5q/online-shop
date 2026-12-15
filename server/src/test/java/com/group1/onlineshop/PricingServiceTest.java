@@ -9,6 +9,7 @@ import com.group1.onlineshop.domain.valueobject.Money;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,7 +47,7 @@ class PricingServiceTest {
     /** 用例 2：普通会员、无生日、非首单——原价，满 100 免运费。 */
     @Test
     void 普通会员原价() {
-        PricingBreakdown result = pricing.price(Money.of("200"), REGULAR, false, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), REGULAR, null, false);
         assertMoney("0", result.memberDiscount());
         assertMoney("0", result.birthdayDiscount());
         assertMoney("0", result.firstOrderDiscount());
@@ -58,7 +59,7 @@ class PricingServiceTest {
     /** 用例 3：银卡 95 折，只作用商品金额。 */
     @Test
     void 银卡九五折() {
-        PricingBreakdown result = pricing.price(Money.of("200"), SILVER, false, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), SILVER, null, false);
         assertMoney("10", result.memberDiscount());
         assertMoney("190", result.payable());
         assertEquals("MEMBER", result.discountSource());
@@ -67,7 +68,7 @@ class PricingServiceTest {
     /** 用例 4：金卡 9 折。 */
     @Test
     void 金卡九折() {
-        PricingBreakdown result = pricing.price(Money.of("200"), GOLD, false, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), GOLD, null, false);
         assertMoney("20", result.memberDiscount());
         assertMoney("180", result.payable());
     }
@@ -75,7 +76,7 @@ class PricingServiceTest {
     /** 用例 5：普通会员生日当月额外 95 折。 */
     @Test
     void 普通会员生日礼遇() {
-        PricingBreakdown result = pricing.price(Money.of("200"), REGULAR, true, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), REGULAR, YearMonth.now().getMonthValue(), false);
         assertMoney("0", result.memberDiscount());
         assertMoney("10", result.birthdayDiscount());
         assertMoney("190", result.payable());
@@ -85,7 +86,7 @@ class PricingServiceTest {
     /** 用例 6：金卡生日当月不叠加，取更优惠的会员 9 折，不再打 95 折。 */
     @Test
     void 金卡生日不叠加取会员折扣() {
-        PricingBreakdown result = pricing.price(Money.of("200"), GOLD, true, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), GOLD, YearMonth.now().getMonthValue(), false);
         assertMoney("20", result.memberDiscount());
         assertMoney("0", result.birthdayDiscount());
         assertMoney("180", result.payable());
@@ -95,7 +96,7 @@ class PricingServiceTest {
     /** 用例 7：银卡与生日同为 95 折，只生效一档，不叠加。 */
     @Test
     void 银卡生日同档只生效一次() {
-        PricingBreakdown result = pricing.price(Money.of("200"), SILVER, true, false);
+        PricingBreakdown result = pricing.price(Money.of("200"), SILVER, YearMonth.now().getMonthValue(), false);
         assertMoney("10", result.memberDiscount());
         assertMoney("0", result.birthdayDiscount());
         assertMoney("190", result.payable());
@@ -104,7 +105,7 @@ class PricingServiceTest {
     /** 用例 8：首单立减 10 元，可与会员优惠同享；运费另计。 */
     @Test
     void 首单立减可与优惠同享() {
-        PricingBreakdown result = pricing.price(Money.of("50"), SILVER, false, true);
+        PricingBreakdown result = pricing.price(Money.of("50"), SILVER, null, true);
         assertMoney("2.50", result.memberDiscount());
         assertMoney("10", result.firstOrderDiscount());
         assertMoney("8", result.shippingFee());
@@ -116,16 +117,41 @@ class PricingServiceTest {
     /** 用例 9：首单立减不超过折后商品金额，避免应付为负。 */
     @Test
     void 首单立减不超过商品金额() {
-        PricingBreakdown result = pricing.price(Money.of("5"), REGULAR, false, true);
+        PricingBreakdown result = pricing.price(Money.of("5"), REGULAR, null, true);
         assertMoney("5", result.firstOrderDiscount());
         assertMoney("8", result.shippingFee());
         assertMoney("8", result.payable());
     }
 
+    /** 用例 11：US-34 修正口径——577 元金卡生日首单：只取金卡 9 折，不再叠加生日 95 折，应付 509.30。 */
+    @Test
+    void 金卡生日首单按不叠加修正口径() {
+        PricingBreakdown result = pricing.price(Money.of("577"), GOLD,
+                YearMonth.now().getMonthValue(), true);
+        assertMoney("57.70", result.memberDiscount());
+        assertMoney("0", result.birthdayDiscount());
+        assertMoney("10", result.firstOrderDiscount());
+        assertMoney("0", result.shippingFee());
+        // 577 - 57.70 - 10 = 509.30
+        assertMoney("509.30", result.payable());
+        assertEquals("MEMBER", result.discountSource());
+    }
+
+    /** 用例 12：生日月份不是当前月，不触发生日礼遇。 */
+    @Test
+    void 非生日当月不触发礼遇() {
+        int otherMonth = YearMonth.now().getMonthValue() % 12 + 1;
+        PricingBreakdown result = pricing.price(Money.of("200"), REGULAR, otherMonth, false);
+        assertMoney("0", result.memberDiscount());
+        assertMoney("0", result.birthdayDiscount());
+        assertMoney("200", result.payable());
+        assertEquals("NONE", result.discountSource());
+    }
+
     /** 用例 10：非首单不立减；运费不参与折扣。 */
     @Test
     void 非首单不立减且运费不打折() {
-        PricingBreakdown result = pricing.price(Money.of("80"), GOLD, false, false);
+        PricingBreakdown result = pricing.price(Money.of("80"), GOLD, null, false);
         assertMoney("8", result.memberDiscount());
         assertMoney("0", result.firstOrderDiscount());
         assertMoney("8", result.shippingFee());

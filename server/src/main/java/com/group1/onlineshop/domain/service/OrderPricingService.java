@@ -5,6 +5,7 @@ import com.group1.onlineshop.domain.valueobject.MemberLevel;
 import com.group1.onlineshop.domain.valueobject.Money;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 
 /**
  * 订单定价领域服务（迭代 4 · L4-4，SRS FR-X1~X5）。
@@ -39,20 +40,24 @@ public class OrderPricingService {
     /**
      * 计算订单价格明细。
      *
-     * @param goodsAmount  商品金额（折扣前）
-     * @param memberLevel  会员等级；null 按普通会员
-     * @param birthdayMonth 是否生日当月
-     * @param firstOrder   是否首单
+     * @param goodsAmount   商品金额（折扣前）
+     * @param memberLevel   会员等级；null 按普通会员
+     * @param birthdayMonth 买家生日月份（1~12）；null 表示无生日；等于当前月份才触发生日礼遇
+     * @param firstOrder    是否首单
      */
     public PricingBreakdown price(Money goodsAmount, MemberLevel memberLevel,
-                                  boolean birthdayMonth, boolean firstOrder) {
+                                  Integer birthdayMonth, boolean firstOrder) {
         if (goodsAmount == null) {
             throw new DomainException("商品金额不能为空");
+        }
+        if (birthdayMonth != null && (birthdayMonth < 1 || birthdayMonth > 12)) {
+            throw new DomainException("生日月份不合法：" + birthdayMonth);
         }
         MemberLevel level = memberLevel == null ? new MemberLevel(MemberLevel.Level.REGULAR) : memberLevel;
 
         Money member = goodsAmount.subtract(goodsAmount.multiply(level.discount()));
-        Money birthday = birthdayMonth ? goodsAmount.multiply(BIRTHDAY_RATE) : Money.ZERO;
+        boolean birthdayThisMonth = birthdayMonth != null && birthdayMonth == YearMonth.now().getMonthValue();
+        Money birthday = birthdayThisMonth ? goodsAmount.multiply(BIRTHDAY_RATE) : Money.ZERO;
 
         // 不叠加：取更优惠的一档；相等时优先会员折扣
         Money effective;
