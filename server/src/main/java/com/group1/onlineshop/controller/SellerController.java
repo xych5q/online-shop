@@ -6,6 +6,7 @@ import com.group1.onlineshop.dto.ProductStockUpdateRequest;
 import com.group1.onlineshop.entity.Seller;
 import com.group1.onlineshop.service.ProductService;
 import com.group1.onlineshop.service.SellerService;
+import com.group1.onlineshop.service.ShipmentService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 卖家端控制器：17 个 /api/seller/ 接口（原 19 个，L3-1 两态改造删除 freeze / unfreeze 两个冻结接口）。
+ * 卖家端控制器：17 个 /api/seller/ 接口（14 个既有接口 + 3 个配送物流接口；L3-1 已删除 freeze / unfreeze）。
  * 业务规则与入参出参以 docs/design/接口设计.md 与 docs/design/接口设计-卖家后台管理.md 为准。
  * 鉴权：除 login 外，均从请求头 X-Token（或 Authorization: Bearer）取 token，校验失败抛 401「未登录或登录已失效」。
  *
@@ -39,6 +40,7 @@ public class SellerController {
 
     private final SellerService sellerService;
     private final ProductService productService;
+    private final ShipmentService shipmentService;
 
     /**
      * 卖家登录：入参 {username,password}。
@@ -200,6 +202,32 @@ public class SellerController {
     @GetMapping("/api/seller/products/{id}/intents")
     public Map<String, Object> productIntents(HttpServletRequest request, @PathVariable long id) {
         return sellerService.productIntents(token(request), id);
+    }
+
+    /**
+     * 卖家修改运单号（L4-3）：入参 {trackingNo}；运单号只能修改一次。
+     * 未发货 400「该订单尚未发货」；已改过 400「运单号只能修改一次」。
+     */
+    @PutMapping("/api/seller/orders/{orderId}/shipment/tracking-no")
+    public Map<String, Object> modifyTrackingNo(HttpServletRequest request, @PathVariable long orderId,
+                                                @RequestBody Map<String, Object> body) {
+        return shipmentService.modifyTrackingNo(token(request), orderId, str(body.get("trackingNo")));
+    }
+
+    /**
+     * 卖家推进物流状态（L4-3）：入参 {status}；只能推进到下一状态，跳级/回退 400。
+     * 状态取值：PICKED / IN_TRANSIT / OUT_FOR_DELIVERY / DELIVERED。
+     */
+    @PostMapping("/api/seller/orders/{orderId}/shipment/status")
+    public Map<String, Object> advanceShipmentStatus(HttpServletRequest request, @PathVariable long orderId,
+                                                     @RequestBody Map<String, Object> body) {
+        return shipmentService.advanceStatus(token(request), orderId, str(body.get("status")));
+    }
+
+    /** 卖家查物流（L4-2）：未发货返回「待发货」视图；已签收后轨迹保留可查。 */
+    @GetMapping("/api/seller/orders/{orderId}/shipment")
+    public Map<String, Object> sellerShipment(HttpServletRequest request, @PathVariable long orderId) {
+        return shipmentService.sellerView(token(request), orderId);
     }
 
     /** 鉴权：token 无效时由 SellerService 抛 401「未登录或登录已失效」 */
