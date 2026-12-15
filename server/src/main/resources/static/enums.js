@@ -1,0 +1,139 @@
+/* ============================================================================
+   迭代 4 · 前端枚举单一源（J4-1 / J4-2 / J4-3 / J4-4 共用）
+   ----------------------------------------------------------------------------
+   后端已合入 develop 的领域值对象（2026-12-15 同步最新进度后核对）：
+     - Order.Status            8 值：PLACED / PENDING_PAYMENT / PAID / CONFIRMED /
+                               PREPARED / SHIPPING / COMPLETED / CANCELLED（终态）
+     - PaymentMethod           3 值：BANK_CARD / ALIPAY / WECHAT
+     - Carrier                 3 值：SF / ZHONGTO / YUANTO
+     - ShipmentStatus          4 值：PICKED / IN_TRANSIT / OUT_FOR_DELIVERY / DELIVERED
+     - MemberLevel.Level       3 值：REGULAR / SILVER / GOLD
+   售后三态（董嘉润 D4-2）尚未合入，先按 PENDING / APPROVED / REJECTED 占位并保留关键字兜底。
+   页面一律经 J4Enum.xxx() 取值，枚举改名只改本文件一处，不让页面白屏。
+   ============================================================================ */
+const J4Enum = {
+  /* ---------------- 支付渠道（FR-P2：进入支付页才选） ---------------- */
+  payment: {
+    order: ['BANK_CARD', 'ALIPAY', 'WECHAT'],
+    meta: {
+      BANK_CARD: { label: '银行卡与信用卡', hint: '演示占位，不提交真实卡号' },
+      ALIPAY: { label: '支付宝', hint: '扫码或跳转支付宝完成支付' },
+      WECHAT: { label: '微信', hint: '扫码或跳转微信完成支付' },
+    },
+  },
+
+  /* ---------------- 快递公司（FR-L3：顺丰 / 中通 / 圆通，不可自定义） ---------------- */
+  carrier: {
+    order: ['SF', 'ZHONGTO', 'YUANTO'],
+    meta: {
+      SF: { label: '顺丰' },
+      ZHONGTO: { label: '中通' },
+      YUANTO: { label: '圆通' },
+    },
+  },
+
+  /* ---------------- 订单 7 业务态 + 已取消终态（订单状态机 v4） ----------------
+     actions 决定订单卡片上出现哪些按钮，改口径只改这里：
+       pay       去支付（仅待支付）
+       cancel    取消订单（前五态；已支付私取消原路退款）
+       receipt   确认收货（仅开始发货）
+       logistics 查看物流（未发货显示待发货）
+       aftersale 申请售后（仅交易完成） */
+  order: {
+    order: ['PLACED', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'PREPARED', 'SHIPPING', 'COMPLETED', 'CANCELLED'],
+    meta: {
+      PLACED: { label: '客户下单', cls: 'st-placed', actions: ['cancel'], note: '系统即将进入待支付' },
+      PENDING_PAYMENT: { label: '待支付', cls: 'st-pending', actions: ['pay', 'cancel'], note: '支付成功前可换渠道、失败可重试' },
+      PAID: { label: '已支付', cls: 'st-paid', actions: ['cancel', 'logistics'], note: '等待商家确认；取消将原路退款' },
+      CONFIRMED: { label: '商家确认', cls: 'st-confirmed', actions: ['cancel', 'logistics'], note: '商家已接单；取消将原路退款' },
+      PREPARED: { label: '备货完成', cls: 'st-prepared', actions: ['cancel', 'logistics'], note: '等待商家发货；取消将原路退款' },
+      SHIPPING: { label: '开始发货', cls: 'st-shipping', actions: ['receipt', 'logistics'], note: '已发货，不可取消，收货后请确认收货' },
+      COMPLETED: { label: '交易完成', cls: 'st-completed', actions: ['aftersale', 'logistics'], note: '可申请售后' },
+      CANCELLED: { label: '已取消', cls: 'st-cancelled', actions: [], note: '该订单已取消' },
+    },
+  },
+
+  /* ---------------- 物流四态（严格单向，前端不提供回退按钮） ---------------- */
+  shipment: {
+    order: ['PICKED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'],
+    meta: {
+      PICKED: { label: '已揽收', cls: 'sp-collected' },
+      IN_TRANSIT: { label: '运输中', cls: 'sp-transit' },
+      OUT_FOR_DELIVERY: { label: '派送中', cls: 'sp-delivering' },
+      DELIVERED: { label: '已签收', cls: 'sp-delivered' },
+    },
+  },
+
+  /* ---------------- 会员三档（售后期 14 / 14 / 30 天，折扣 1.00 / 0.95 / 0.90） ----------------
+     前端只读后端返回的等级与折扣，不按累计消费金额自己算档位 */
+  member: {
+    order: ['REGULAR', 'SILVER', 'GOLD'],
+    meta: {
+      REGULAR: { label: '普通客户', discount: 1.0, afterSaleDays: 14 },
+      SILVER: { label: '银卡客户', discount: 0.95, afterSaleDays: 14 },
+      GOLD: { label: '金卡客户', discount: 0.9, afterSaleDays: 30 },
+    },
+  },
+
+  /* ---------------- 售后三态（D4-2 未合入，占位 + 兜底） ---------------- */
+  afterSale: {
+    order: ['PENDING', 'APPROVED', 'REJECTED'],
+    meta: {
+      PENDING: { label: '待处理', cls: 'as-pending' },
+      APPROVED: { label: '已受理', cls: 'as-approved' },
+      REJECTED: { label: '已驳回', cls: 'as-rejected' },
+    },
+  },
+
+  /* ---------------- 取值函数（带兜底，未知值原样显示不猜动作） ---------------- */
+
+  orderStatus(value) {
+    const v = String(value || '');
+    if (this.order.meta[v]) return Object.assign({ key: v, known: true }, this.order.meta[v]);
+    return { key: v, known: false, label: v || '未知状态', cls: 'st-placed', actions: [], note: '' };
+  },
+
+  paymentMethod(value) {
+    const v = String(value || '');
+    if (this.payment.meta[v]) return Object.assign({ key: v, known: true }, this.payment.meta[v]);
+    const up = v.toUpperCase();
+    if (/ALIPAY|ALI/.test(up)) return Object.assign({ key: v, known: false }, this.payment.meta.ALIPAY);
+    if (/WECHAT|WEIXIN|WX/.test(up)) return Object.assign({ key: v, known: false }, this.payment.meta.WECHAT);
+    if (/CARD|BANK|UNION/.test(up)) return Object.assign({ key: v, known: false }, this.payment.meta.BANK_CARD);
+    return { key: v, known: false, label: v || '未选择', hint: '' };
+  },
+
+  carrierLabel(value) {
+    const v = String(value || '');
+    if (this.carrier.meta[v]) return this.carrier.meta[v].label;
+    return v || '—';
+  },
+
+  /* 物流状态：四态单向，返回 index 与 next 便于渲染进度条 */
+  shipmentStatus(value) {
+    const v = String(value || '');
+    const index = this.shipment.order.indexOf(v);
+    if (index >= 0) {
+      return Object.assign({
+        key: v, index, next: this.shipment.order[index + 1] || '', known: true,
+      }, this.shipment.meta[v]);
+    }
+    return { key: v, index: -1, next: '', known: false, label: v || '待发货', cls: 'sp-none' };
+  },
+
+  memberLevel(level) {
+    let v = String(level || 'REGULAR').toUpperCase();
+    if (v === 'NORMAL') v = 'REGULAR'; /* 旧占位名兜底 */
+    if (this.member.meta[v]) return Object.assign({ key: v, known: true }, this.member.meta[v]);
+    return { key: v, known: false, label: v, discount: 1.0, afterSaleDays: 14 };
+  },
+
+  afterSaleStatus(value) {
+    const v = String(value || '');
+    if (this.afterSale.meta[v]) return Object.assign({ key: v, known: true }, this.afterSale.meta[v]);
+    const up = v.toUpperCase();
+    if (/APPROVE|ACCEPT|PASS|DONE/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.APPROVED);
+    if (/REJECT|REFUSE|DENY/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.REJECTED);
+    return Object.assign({ key: v, known: false }, this.afterSale.meta.PENDING);
+  },
+};

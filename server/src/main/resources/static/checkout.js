@@ -10,6 +10,47 @@
 const $ = (s) => document.querySelector(s);
 
 let lines = [];   /* [{productId,name,unitPrice,quantity,subtotal}] */
+let addresses = [];          /* 地址簿（GET /api/addresses，D4-3 已就绪） */
+let selectedAddressId = '';  /* 选中地址 id；为空时按下单默认交易地点（旧口径） */
+
+/* 收货地址选择区：默认选中默认地址；没有地址时提示按下单默认地点 */
+function renderAddr() {
+  const box = $('#checkoutAddr');
+  if (!box) return;
+  if (!addresses.length) {
+    box.innerHTML = `<div class="hint" style="margin-bottom:10px">
+      还没有收货地址，将按账号默认交易地点下单。可 <a href="/address.html">去添加收货地址</a>（最多 10 个）。
+    </div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="form" style="margin-bottom:12px">
+      <div>
+        <label>收货地址（整单共用一个）</label>
+        <select id="addrSelect">
+          ${addresses.map((a) => `<option value="${esc(a.id)}" ${String(a.id) === String(selectedAddressId) ? 'selected' : ''}>
+            ${esc(a.receiver)} ${esc(a.phone)}　${esc(a.fullText || (a.province + a.city + a.detail))}${a.defaultAddress ? '（默认）' : ''}
+          </option>`).join('')}
+        </select>
+        <div class="hint">下单时把该地址抄进订单快照，之后改地址或删地址不影响已下单。可 <a href="/address.html">管理收货地址</a>。</div>
+      </div>
+    </div>`;
+  const sel = $('#addrSelect');
+  if (sel) sel.addEventListener('change', () => { selectedAddressId = sel.value; });
+}
+
+async function loadAddresses() {
+  try {
+    const d = await api('/api/addresses');
+    addresses = (d && d.items) || [];
+    const def = addresses.find((a) => a.defaultAddress) || addresses[0];
+    selectedAddressId = def ? String(def.id) : '';
+  } catch (e) {
+    addresses = [];
+    selectedAddressId = '';
+  }
+  renderAddr();
+}
 
 function toast(msg, type) {
   const t = $('#toast');
@@ -119,20 +160,24 @@ async function placeOrder() {
       renderBlocked(v.blocked || [], v.shortages || []);
       return;
     }
-    const data = await api('/api/orders', { method: 'POST', body: { items: payloadItems() } });
+    const orderBody = { items: payloadItems() };
+    if (selectedAddressId) orderBody.addressId = Number(selectedAddressId);
+    const data = await api('/api/orders', { method: 'POST', body: orderBody });
     sessionStorage.removeItem('checkout_items');
+    const statusLabel = (typeof J4Enum !== 'undefined') ? J4Enum.orderStatus(data.status).label : '待支付';
     $('#checkoutBody').innerHTML = `
       <div class="ok-banner">
         <b>下单成功。</b>
-        订单号：${esc(data.orderNo)}（状态：客户下单）<br>
-        应付金额：￥${fmtPrice(data.totalAmount)}，请与卖家线下当面交易。<br><br>
-        <a class="back-link" href="/orders.html">查看我的订单 →</a>　
+        订单号：${esc(data.orderNo)}（状态：${esc(statusLabel)}）<br>
+        应付金额：￥${fmtPrice(data.totalAmount)}，请到支付页选择渠道完成模拟支付。<br><br>
+        <a class="btn btn-primary btn-sm" href="/pay.html?orderId=${esc(data.orderId)}">去支付 →</a>　
+        <a class="back-link" href="/orders.html">查看我的订单</a>　
         <a class="back-link" href="/">继续挑选商品</a>　
         <a class="back-link" href="/cart.html">返回购物车（未结算商品已保留）</a>
       </div>
     `;
     $('#checkoutOps').style.display = 'none';
-    toast('下单成功', 'ok');
+    toast('下单成功，请完成支付', 'ok');
   } catch (e) {
     /* 后端整单拦截（400）：G11/B.2.3-3，整单不生效、库存不变 */
     document.querySelectorAll('.block-banner').forEach((el) => el.remove());
@@ -174,6 +219,7 @@ async function init() {
       renderEmpty('勾选的商品已不在购物车中。<br>', '<a class="back-link" href="/cart.html">重新去购物车勾选</a>');
       return;
     }
+    await loadAddresses();
     renderDetail();
   } catch (e) {
     if (e.status === 401) {

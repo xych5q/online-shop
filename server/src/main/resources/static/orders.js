@@ -1,103 +1,78 @@
-/* 我的订单页逻辑（J3-4 · 迭代 3 · 挑战需求 B）
-   依赖接口（王振涛 W3-2 / W3-4，已就绪）：
-     GET  /api/orders/my?page=n        → {ok,page,pageSize:10,total,items[{orderId,orderNo,status,totalAmount,createdAt,items[{productId,productName,unitPrice,quantity}]}]}
-     POST /api/orders/{id}/cancel      → {ok,orderId,status}（仅前三态，不填原因 G2）
-   状态取值（2026-11-18 组会裁决，序列化为大写枚举名；W3-1 状态机 v3）：
-     PLACED 客户下单 / CONFIRMED 商家确认 / PREPARED 备货完成
-     SHIPPING 开始发货 / COMPLETED 交易完成 / CANCELLED 已取消
-   口径：
-     - 每页 10 条、按下单时间倒序（P5）；已取消保留并置灰（G4）；无「失败」值（B.1.1-9）
-     - 买家取消窗口 = 前三态（B.1.2-2）；按钮显隐由前端按状态控制，
-       服务端复检为第二道保险（窗口规则找王振涛 W3-4 对齐） */
+/* 我的订单页逻辑（迭代 4 · J4-1：订单 7 状态 + 支付 / 取消 / 确认收货 / 物流）
+   ----------------------------------------------------------------------------
+   状态与动作全部走 enums.js（J4Enum.orderStatus），与后端 Order.Status 8 值一致：
+     PLACED → PENDING_PAYMENT → PAID → CONFIRMED → PREPARED → SHIPPING → COMPLETED，
+     另有终态 CANCELLED。
+   接口（2026-12-15 已合入 develop）：
+     GET  /api/orders/my?page=n             每页 10 条、下单时间倒序
+     POST /api/orders/{id}/cancel           前五态可取消；已支付订单取消原路退款
+     POST /api/orders/{id}/confirm-receipt  仅 SHIPPING 可调用，不要求物流已签收
+     GET  /api/orders/{orderId}/shipment    未发货返回待发货视图，已签收后轨迹保留可查
+   ---------------------------------------------------------------------------- */
 const $ = (s) => document.querySelector(s);
 
-const state = { page: 1, total: 0, items: [] };
+function $$(s) { return Array.from(document.querySelectorAll(s)); }
 
-/* 买家可取消窗口：前三个状态（B.1.2-2） */
-const BUYER_CANCELLABLE = ['PLACED', 'CONFIRMED', 'PREPARED'];
+const state = { page: 1, total: 0, items: [], totalPages: 1 };
 
-const STATUS_META = {
-  PLACED:    { label: '客户下单', cls: 'st-placed' },
-  CONFIRMED: { label: '商家确认', cls: 'st-confirmed' },
-  PREPARED:  { label: '备货完成', cls: 'st-prepared' },
-  SHIPPING:  { label: '开始发货', cls: 'st-shipping' },
-  COMPLETED: { label: '交易完成', cls: 'st-completed' },
-  CANCELLED: { label: '已取消',   cls: 'st-cancelled' },
-};
-
-function toast(msg, type) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.className = 'toast show ' + (type || '');
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => (t.className = 'toast'), 2600);
-}
-
-function esc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
-
-function fmtTime(v) {
-  if (!v) return '—';
-  const d = new Date(v);
-  if (isNaN(d.getTime())) return esc(v);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function fmtPrice(v) {
-  return Number(v).toFixed(2);
-}
-
-async function api(path, opts) {
-  const headers = {};
-  const tk = buyerToken();
-  if (tk) headers['X-Token'] = tk;
-  if (opts && opts.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(path, {
-    headers,
-    method: (opts && opts.method) || 'GET',
-    body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || '请求失败');
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
+const PAID_STATES = ['PAID', 'CONFIRMED', 'PREPARED'];
 
 function statusBadge(status) {
-  const meta = STATUS_META[status] || { label: status, cls: 'st-placed' };
-  return `<span class="order-badge ${meta.cls}">${esc(meta.label)}</span>`;
+  const m = J4Enum.orderStatus(status);
+  return `<span class="order-badge ${m.cls}"${m.known ? '' : ' title="未识别的订单状态"'}>${J4.esc(m.label)}</span>`;
+}
+
+/* 按状态出动作按钮（哪些动作由 enums.js 的 actions 决定，改口径只改那一处） */
+function actionHtml(o) {
+  const m = J4Enum.orderStatus(o.status);
+  return m.actions.map((a) => {
+    if (a === 'pay') {
+      return `<a class="btn btn-primary btn-sm" href="/pay.html?orderId=${encodeURIComponent(o.orderId)}">去支付</a>`;
+    }
+    if (a === 'cancel') {
+      return `<button type="button" class="btn btn-outline btn-sm" data-cancel="${J4.esc(o.orderId)}">取消订单</button>`;
+    }
+    if (a === 'receipt') {
+      return `<button type="button" class="btn btn-primary btn-sm" data-receipt="${J4.esc(o.orderId)}">确认收货</button>`;
+    }
+    if (a === 'logistics') {
+      return `<button type="button" class="btn btn-ghost btn-sm" data-ship="${J4.esc(o.orderId)}">查看物流</button>`;
+    }
+    if (a === 'aftersale') {
+      return `<a class="btn btn-outline btn-sm" href="/aftersale.html">申请售后</a>`;
+    }
+    return '';
+  }).join('');
 }
 
 function renderOrder(o) {
+  const m = J4Enum.orderStatus(o.status);
   const cancelled = o.status === 'CANCELLED';
-  const canCancel = BUYER_CANCELLABLE.includes(o.status);
+  const extras = [];
+  if (o.shippingFee != null) extras.push(`<span class="kv-mini">运费 ${J4.fmtMoney(o.shippingFee)}</span>`);
+  if (o.discountAmount != null && Number(o.discountAmount) > 0) {
+    extras.push(`<span class="kv-mini">优惠 -${J4.fmtMoney(o.discountAmount)}</span>`);
+  }
   return `
-    <div class="order-card${cancelled ? ' order-cancelled' : ''}" data-id="${esc(o.orderId)}">
+    <div class="order-card${cancelled ? ' order-cancelled' : ''}" data-id="${J4.esc(o.orderId)}">
       <div class="order-head">
-        <span class="order-no">订单号 ${esc(o.orderNo)}</span>
+        <span class="order-no">订单号 ${J4.esc(o.orderNo)}</span>
         ${statusBadge(o.status)}
-        <span class="order-time">${fmtTime(o.createdAt)}</span>
+        <span class="order-time">${J4.fmtTime(o.createdAt)}</span>
         <span style="flex:1"></span>
-        <span class="order-amount">￥${fmtPrice(o.totalAmount)}</span>
+        <span class="order-amount">￥${J4.fmtPrice(o.totalAmount)}</span>
       </div>
       <div class="order-items">
         ${(o.items || []).map((it) => `
           <div class="order-line">
-            <a href="/product.html?id=${esc(it.productId)}" class="cart-name">${esc(it.productName || ('商品 #' + it.productId))}</a>
-            <span class="muted">× ${esc(it.quantity)}　单价 ￥${fmtPrice(it.unitPrice)}</span>
+            <a href="/product.html?id=${J4.esc(it.productId)}" class="cart-name">${J4.esc(it.productName || ('商品 #' + it.productId))}</a>
+            <span class="muted">× ${J4.esc(it.quantity)}　单价 ￥${J4.fmtPrice(it.unitPrice)}</span>
           </div>`).join('')}
       </div>
       <div class="order-foot">
-        <span class="muted">${cancelled ? '该订单已取消，商品已回补库存' : (canCancel ? '开始发货后不可取消' : '订单进行中')}</span>
+        <span class="muted">${extras.join('')}${J4.esc(m.note || '')}</span>
         <span style="flex:1"></span>
-        ${canCancel ? `<button type="button" class="btn btn-outline btn-sm" data-cancel="${esc(o.orderId)}">取消订单</button>` : ''}
+        <span class="order-actions">${actionHtml(o)}</span>
       </div>
     </div>
   `;
@@ -111,7 +86,7 @@ function renderPage() {
     pager.innerHTML = '';
     return;
   }
-  const totalPages = Math.max(Math.ceil(state.total / 10), 1);
+  const totalPages = Math.max(state.totalPages || Math.ceil(state.total / 10), 1);
   body.innerHTML = state.items.map(renderOrder).join('');
   pager.innerHTML = `
     <span>共 ${state.total} 单 · 第 ${state.page} / ${totalPages} 页</span>
@@ -123,15 +98,16 @@ function renderPage() {
 }
 
 async function loadOrders() {
-  if (!buyerToken()) {
+  if (!buyerToken() && !J4.mockActive()) {
     $('#ordersBody').innerHTML = '未登录或登录已失效<br><a class="back-link" href="/login.html?next=%2Forders.html">去登录</a>';
     $('#pager').innerHTML = '';
     return;
   }
   try {
-    const data = await api('/api/orders/my?page=' + state.page);
+    const data = await J4.load('/api/orders/my?page=' + state.page);
     state.page = data.page || state.page;
     state.total = data.total || 0;
+    state.totalPages = data.totalPages || 1;
     state.items = data.items || [];
     renderPage();
   } catch (e) {
@@ -141,32 +117,125 @@ async function loadOrders() {
       $('#pager').innerHTML = '';
       return;
     }
-    $('#ordersBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    $('#ordersBody').innerHTML = `<div class="empty">${J4.esc(e.message)}</div>`;
   }
 }
 
-/* 买家取消（C1）：仅前三态；不填原因（G2）；服务端窗口复检为第二道保险 */
+/* 买家取消（前五态；已支付订单取消时后端原路退款并写退款流水号） */
 async function cancelOrder(orderId, btn) {
-  if (!confirm('确认取消该订单？取消后整单作废、商品回补库存，此操作不可恢复。')) return;
+  const o = state.items.find((x) => String(x.orderId) === String(orderId));
+  const paid = o && PAID_STATES.includes(o.status);
+  const msg = paid
+    ? '确认取消该订单？已支付订单取消后整单作废、款项原路退回，商品回补库存，此操作不可恢复。'
+    : '确认取消该订单？取消后整单作废、商品回补库存，此操作不可恢复。';
+  if (!confirm(msg)) return;
   btn.disabled = true;
   try {
-    await api(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', body: {} });
-    toast('订单已取消', 'ok');
+    await J4.submit(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', body: {} });
+    J4.toast(paid ? '订单已取消，已原路退款' : '订单已取消', 'ok');
     loadOrders();
   } catch (e) {
     btn.disabled = false;
     if (e.status === 401) {
       clearBuyerSession();
-      toast('登录已失效，请重新登录', 'err');
+      J4.toast('登录已失效，请重新登录', 'err');
       return;
     }
-    toast(e.message, 'err');
+    J4.toast(e.message, 'err');
   }
 }
 
+/* 确认收货（R1）：仅开始发货状态由客户本人触发；不要求物流已签收 */
+async function confirmReceipt(orderId, btn) {
+  if (!confirm('确认已收到商品？确认后订单进入「交易完成」，不可再取消。')) return;
+  btn.disabled = true;
+  try {
+    await J4.submit(`/api/orders/${encodeURIComponent(orderId)}/confirm-receipt`, { method: 'POST', body: {} });
+    J4.toast('已确认收货，订单交易完成', 'ok');
+    loadOrders();
+  } catch (e) {
+    btn.disabled = false;
+    if (e.status === 401) {
+      clearBuyerSession();
+      J4.toast('登录已失效，请重新登录', 'err');
+      return;
+    }
+    J4.toast(e.message, 'err');
+  }
+}
+
+/* ---------- 物流查询（FR-D14：未发货只显示待发货、不显示轨迹；签收后轨迹保留） ---------- */
+function openShip() {
+  $('#shipMask').classList.add('show');
+}
+
+function closeShip() {
+  $('#shipMask').classList.remove('show');
+}
+
+function renderShip(d) {
+  const body = $('#shipBody');
+  const s = d && d.shipment;
+  if (!s) {
+    body.innerHTML = `<div class="empty">${J4.esc((d && d.error) || '暂无物流信息。')}</div>`;
+    return;
+  }
+  if (!s.shipped) {
+    body.innerHTML = `
+      <div class="block-banner">
+        <b>待发货。</b>商家尚未发货，暂无快递公司与物流轨迹。
+      </div>
+      <div class="hint">商家发货后会显示快递公司、运单号与四态轨迹；已签收后轨迹保留仍可查询。</div>`;
+    return;
+  }
+  const st = J4Enum.shipmentStatus(s.status);
+  const idx = st.index;
+  const steps = J4Enum.shipment.order.map((k, i) => {
+    const cls = i < idx ? 'done' : (i === idx ? 'active' : '');
+    return `<div class="ship-step ${cls}"><span class="ship-dot"></span><span class="ship-label">${J4.esc(J4Enum.shipment.meta[k].label)}</span></div>`;
+  }).join('<div class="ship-bar"></div>');
+  const tracks = (s.traces || []).slice().reverse().map((t) => {
+    const label = t.statusLabel || (J4Enum.shipmentStatus(t.status).label);
+    return `
+      <li class="ship-track-item">
+        <span class="ship-track-time">${J4.fmtTime(t.changedAt)}</span>
+        <span class="ship-track-text">${J4.esc(label)}${t.operator ? ' · ' + J4.esc(t.operator) : ''}</span>
+      </li>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="as-item-head" style="margin-bottom:12px">
+      <span class="order-no">${J4.esc(s.carrierLabel || J4Enum.carrierLabel(s.carrier))}</span>
+      <span class="muted">运单号 ${J4.esc(s.trackingNo || '—')}</span>
+      <span style="flex:1"></span>
+      <span class="order-badge ${st.cls}">${J4.esc(s.statusLabel || st.label)}</span>
+    </div>
+    <div class="ship-steps">${steps}</div>
+    ${tracks ? `<div class="divider"></div><ul class="ship-tracks">${tracks}</ul>`
+             : '<div class="hint">暂无轨迹明细。</div>'}`;
+}
+
+async function showShipment(orderId) {
+  openShip();
+  $('#shipTitle').textContent = '物流信息';
+  $('#shipBody').innerHTML = '<div class="empty">加载中…</div>';
+  try {
+    const d = await J4.load('/api/orders/' + encodeURIComponent(orderId) + '/shipment');
+    renderShip(d);
+  } catch (e) {
+    $('#shipBody').innerHTML = `<div class="empty">${J4.esc(e.status === 403 ? '无权查看该订单的物流' : e.message)}</div>`;
+  }
+}
+
+/* ---------- 事件 ---------- */
 $('#ordersBody').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-cancel]');
-  if (btn) cancelOrder(btn.dataset.cancel, btn);
+  const cancelBtn = e.target.closest('[data-cancel]');
+  if (cancelBtn) { cancelOrder(cancelBtn.dataset.cancel, cancelBtn); return; }
+  const receiptBtn = e.target.closest('[data-receipt]');
+  if (receiptBtn) { confirmReceipt(receiptBtn.dataset.receipt, receiptBtn); return; }
+  const shipBtn = e.target.closest('[data-ship]');
+  if (shipBtn) showShipment(shipBtn.dataset.ship);
 });
+$$('#shipMask [data-close]').forEach((b) => b.addEventListener('click', closeShip));
+$('#shipMask').addEventListener('click', (e) => { if (e.target.id === 'shipMask') closeShip(); });
 
 loadOrders();

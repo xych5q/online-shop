@@ -41,6 +41,7 @@
     <div class="tabs">
       <button class="active" data-tab="current">当前商品</button>
       <button data-tab="orders">订单管理</button>
+      <button data-tab="aftersales">售后受理</button>
       <button data-tab="categories">类别管理</button>
       <button data-tab="customers">客户</button>
       <button data-tab="history">历史记录</button>
@@ -57,6 +58,11 @@
 
     <div id="tab-orders" style="display:none">
       <div class="card" id="ordersCard"></div>
+    </div>
+
+    <!-- 售后受理（J4-4）：D4-2 售后域接口未合入时显示明确提示 -->
+    <div id="tab-aftersales" style="display:none">
+      <div class="card" id="aftersalesCard"></div>
     </div>
 
     <div id="tab-categories" style="display:none">
@@ -117,7 +123,41 @@
   </div>
 </div>
 
+<!-- 发货弹窗（A3）：快递公司三选一（顺丰 / 中通 / 圆通）+ 运单号 -->
+<div class="modal-mask" id="shipModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="shipModal">×</button>
+    <h3 id="shipModalTitle">发货</h3>
+    <div class="form">
+      <div>
+        <label>快递公司<span class="req">*</span></label>
+        <select id="shipCarrier"></select>
+      </div>
+      <div>
+        <label>运单号<span class="req">*</span></label>
+        <input type="text" id="shipTrackingNo" maxlength="40" placeholder="如 SF1234567890">
+        <div class="hint">仅「备货完成」订单可发货；发货后订单进入「开始发货」，运单号只能修改一次。</div>
+      </div>
+      <div class="error" id="shipError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="shipSubmitBtn">确认发货</button>
+        <button type="button" class="btn btn-ghost" data-close="shipModal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 物流更新弹窗（L4-3）：四态严格单向只给推进下一态，运单号只能修改一次 -->
+<div class="modal-mask" id="logiModal">
+  <div class="modal" style="max-width:640px">
+    <button class="close-x" data-close="logiModal">×</button>
+    <h3 id="logiModalTitle">物流信息</h3>
+    <div id="logiBody"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
+<script src="/enums.js"></script>
 <script src="/admin.js"></script>
 </body>
 </html>
