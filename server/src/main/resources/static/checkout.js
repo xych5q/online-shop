@@ -12,6 +12,55 @@ const $ = (s) => document.querySelector(s);
 let lines = [];   /* [{productId,name,unitPrice,quantity,subtotal}] */
 let addresses = [];          /* 地址簿（GET /api/addresses，D4-3 已就绪） */
 let selectedAddressId = '';  /* 选中地址 id；为空时按下单默认交易地点（旧口径） */
+let memberLevel = '';        /* 当前会员等级（GET /api/orders/my 顶层 memberLevel） */
+let firstOrder = false;      /* 是否新客首单：该买家还没有任何订单（total === 0） */
+let pricingKnown = false;    /* 会员/首单信息是否取到（取不到时按普通客户、非首单预估并注明） */
+
+/* 会员等级与是否首单：前端只认后端返回值，不自己按消费金额算档 */
+async function loadPricingContext() {
+  try {
+    const d = await api('/api/orders/my?page=1');
+    memberLevel = d.memberLevel || 'REGULAR';
+    firstOrder = Number(d.total || 0) === 0;
+    pricingKnown = true;
+  } catch (e) {
+    memberLevel = 'REGULAR';
+    firstOrder = false;
+    pricingKnown = false;
+  }
+}
+
+/* 结算前金额预估：规则与后端 OrderPricingService 一致（J4.quotePricing），最终以下单结果为准 */
+function checkoutQuote() {
+  return J4.quotePricing(totalOf(), { memberLevel: memberLevel || 'REGULAR', firstOrder });
+}
+
+function renderPriceBreakdown() {
+  const q = checkoutQuote();
+  const cfg = J4.pricingConfig();
+  const lv = q.memberLevel;
+  const offTxt = lv.discount < 1
+    ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折`
+    : `${lv.label} · 无折扣`;
+  const shipTxt = q.freeShipping
+    ? `已满 ￥${cfg.freeShippingThreshold} 免运费`
+    : `未满 ￥${cfg.freeShippingThreshold}，收 ￥${cfg.shippingFee.toFixed(2)}`;
+  const rows = [
+    ['商品金额', `￥${fmtPrice(q.goodsAmount)}`, ''],
+    [`会员折扣（${offTxt}）`, q.memberDiscount > 0 ? `−￥${fmtPrice(q.memberDiscount)}` : '￥0.00', q.memberDiscount > 0 ? 'pb-minus' : ''],
+    [`新客首单立减${firstOrder ? '' : '（仅新客首单可享）'}`, firstOrder ? `−￥${fmtPrice(q.firstOrderDiscount)}` : '不适用', firstOrder ? 'pb-minus' : 'pb-muted'],
+    [`运费（满 ￥${cfg.freeShippingThreshold} 免运费）`, `￥${fmtPrice(q.shippingFee)}（${shipTxt}）`, ''],
+  ];
+  return `
+    <div class="price-breakdown">
+      <div class="pb-title">金额明细</div>
+      ${rows.map(([k, v, cls]) => `<div class="pb-row ${cls}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+      <div class="pb-row pb-total"><span>预计应付</span><b>￥${fmtPrice(q.payable)}</b></div>
+      <div class="pb-note">${pricingKnown
+        ? '按当前会员等级与首单规则预估，最终以下单结果为准。'
+        : '未获取到会员信息，按普通客户、非首单预估，最终以下单结果为准。'}</div>
+    </div>`;
+}
 
 /* 收货地址选择区：默认选中默认地址；没有地址时提示按下单默认地点 */
 function renderAddr() {
@@ -118,7 +167,7 @@ function renderDetail() {
           </tr>`).join('')}
       </tbody>
     </table>
-    <div class="checkout-total">合计：<b>￥${fmtPrice(totalOf())}</b></div>
+    ${renderPriceBreakdown()}
   `;
   $('#checkoutOps').style.display = '';
   $('#checkoutOps').innerHTML = `
@@ -165,10 +214,21 @@ async function placeOrder() {
     const data = await api('/api/orders', { method: 'POST', body: orderBody });
     sessionStorage.removeItem('checkout_items');
     const statusLabel = (typeof J4Enum !== 'undefined') ? J4Enum.orderStatus(data.status).label : '待支付';
+    /* 下单成功：预估明细与后端实付一致时，把优惠拆开展示 */
+    const q = checkoutQuote();
+    const matched = Math.abs(q.payable - Number(data.totalAmount)) < 0.005;
+    const priceLine = matched
+      ? `商品金额 ￥${fmtPrice(q.goodsAmount)}`
+        + (q.memberDiscount > 0 ? ` − 会员折扣 ￥${fmtPrice(q.memberDiscount)}` : '')
+        + (q.firstOrderDiscount > 0 ? ` − 新客首单 ￥${fmtPrice(q.firstOrderDiscount)}` : '')
+        + (q.shippingFee > 0 ? ` + 运费 ￥${fmtPrice(q.shippingFee)}` : `（已满 ￥${J4.pricingConfig().freeShippingThreshold}，免运费）`)
+        + ` = 实付 ￥${fmtPrice(q.payable)}<br>`
+      : '';
     $('#checkoutBody').innerHTML = `
       <div class="ok-banner">
         <b>下单成功。</b>
         订单号：${esc(data.orderNo)}（状态：${esc(statusLabel)}）<br>
+        ${priceLine}
         应付金额：￥${fmtPrice(data.totalAmount)}，请到支付页选择渠道完成模拟支付。<br><br>
         <a class="btn btn-primary btn-sm" href="/pay.html?orderId=${esc(data.orderId)}">去支付 →</a>　
         <a class="back-link" href="/orders.html">查看我的订单</a>　
@@ -220,6 +280,7 @@ async function init() {
       return;
     }
     await loadAddresses();
+    await loadPricingContext();
     renderDetail();
   } catch (e) {
     if (e.status === 401) {

@@ -65,14 +65,24 @@ const J4Enum = {
   },
 
   /* ---------------- 会员三档（售后期 14 / 14 / 30 天，折扣 1.00 / 0.95 / 0.90） ----------------
-     前端只读后端返回的等级与折扣，不按累计消费金额自己算档位 */
+     前端只读后端返回的等级与折扣，不按累计消费金额自己算档位；
+     minSpent 与后端 MemberLevel.fromTotalSpent 一致（营业额门槛 1000 / 5000），仅用于卖家客户页展示 */
   member: {
     order: ['REGULAR', 'SILVER', 'GOLD'],
     meta: {
-      REGULAR: { label: '普通客户', discount: 1.0, afterSaleDays: 14 },
-      SILVER: { label: '银卡客户', discount: 0.95, afterSaleDays: 14 },
-      GOLD: { label: '金卡客户', discount: 0.9, afterSaleDays: 30 },
+      REGULAR: { label: '普通客户', discount: 1.0, afterSaleDays: 14, minSpent: 0 },
+      SILVER: { label: '银卡客户', discount: 0.95, afterSaleDays: 14, minSpent: 1000 },
+      GOLD: { label: '金卡客户', discount: 0.9, afterSaleDays: 30, minSpent: 5000 },
     },
+  },
+
+  /* ---------------- 个性化定价规则（与后端 PricingConfiguration 默认值一致） ----------------
+     满 freeShippingThreshold 免运费，未满收 shippingFee；新客首单立减 firstOrderDiscount；
+     仅用于页面「预计/明细」展示，最终金额仍以订单接口返回为准 */
+  pricing: {
+    freeShippingThreshold: 100,
+    shippingFee: 8,
+    firstOrderDiscount: 10,
   },
 
   /* ---------------- 售后三态（D4-2：待处理 / 已完成 / 已驳回） ---------------- */
@@ -136,7 +146,15 @@ const J4Enum = {
     let v = String(level || 'REGULAR').toUpperCase();
     if (v === 'NORMAL') v = 'REGULAR'; /* 旧占位名兜底 */
     if (this.member.meta[v]) return Object.assign({ key: v, known: true }, this.member.meta[v]);
-    return { key: v, known: false, label: v, discount: 1.0, afterSaleDays: 14 };
+    return { key: v, known: false, label: v, discount: 1.0, afterSaleDays: 14, minSpent: 0 };
+  },
+
+  /* 按累计消费（仅统计交易完成订单的实付金额，口径同后端 OrderQueryService.sumCompletedSpent）判档 */
+  memberLevelBySpent(spent) {
+    const v = Number(spent) || 0;
+    if (v >= this.member.meta.GOLD.minSpent) return this.memberLevel('GOLD');
+    if (v >= this.member.meta.SILVER.minSpent) return this.memberLevel('SILVER');
+    return this.memberLevel('REGULAR');
   },
 
   afterSaleStatus(value) {
