@@ -35,13 +35,20 @@ function esc(s) {
 }
 
 async function api(path, opts) {
+  const headers = { 'Content-Type': 'application/json' };
+  const tk = (typeof buyerToken === 'function') ? buyerToken() : '';
+  if (tk) headers['X-Token'] = tk;
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     ...opts,
     body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || '请求失败');
+  if (!res.ok) {
+    const err = new Error(data.error || '请求失败');
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -302,6 +309,30 @@ function restoreFromUrl() {
   state.categoryId = hit ? hit.id : null;
 }
 
+/* ---------- 首页会员条：已登录展示会员等级与权益（等级只认后端 /api/orders/my 的 memberLevel） ---------- */
+async function loadMemberBar() {
+  const box = $('#homeMemberBar');
+  if (!box) return;
+  const tk = (typeof buyerToken === 'function') ? buyerToken() : '';
+  if (!tk) { box.hidden = true; return; }
+  try {
+    const d = await api('/api/orders/my?page=1');
+    const lv = (typeof J4Enum !== 'undefined') ? J4Enum.memberLevel(d.memberLevel) : { key: 'REGULAR', label: '普通客户', discount: 1, afterSaleDays: 14 };
+    const off = lv.discount < 1 ? `${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '原价（无折扣）';
+    const cfg = (typeof J4Enum !== 'undefined' && J4Enum.pricing) || { freeShippingThreshold: 100, firstOrderDiscount: 10 };
+    const isNew = Number(d.total || 0) === 0;
+    box.innerHTML = `
+      <span class="mem-badge mem-${esc(lv.key.toLowerCase())}">${esc(lv.label)}</span>
+      <span class="mem-item">会员折扣 <b>${esc(off)}</b></span>
+      <span class="mem-item">售后无忧期 <b>${lv.afterSaleDays} 天</b></span>
+      <span class="mem-rule">满 ￥${cfg.freeShippingThreshold} 免运费 · 银卡 95 折 / 金卡 9 折 · 等级按累计消费判定</span>
+      ${isNew ? `<span class="mem-tag">新客首单立减 ￥${cfg.firstOrderDiscount} 可用</span>` : ''}`;
+    box.hidden = false;
+  } catch (e) {
+    box.hidden = true;
+  }
+}
+
 (async function initList() {
   state.keyword = (new URLSearchParams(location.search).get('keyword') || '').trim();
   $('#searchInput').value = state.keyword;
@@ -319,4 +350,5 @@ function restoreFromUrl() {
   restoreFromUrl();
   renderCatTabs();
   loadList();
+  loadMemberBar();
 })();

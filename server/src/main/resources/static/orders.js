@@ -23,8 +23,14 @@ function renderMember() {
   if (!box) return;
   if (!state.memberLevel) { box.innerHTML = ''; return; }
   const m = J4Enum.memberLevel(state.memberLevel);
-  const off = m.discount < 1 ? `折扣 ${(m.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '无折扣';
-  box.innerHTML = `当前会员：<b>${J4.esc(m.label)}</b> · ${off} · 售后期 ${m.afterSaleDays} 天（等级由后端按累计消费判定）`;
+  const key = String(m.key || 'REGULAR').toLowerCase();
+  const off = m.discount < 1 ? `${(m.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '原价（无折扣）';
+  const cfg = J4.pricingConfig();
+  box.innerHTML = `
+    <span class="mem-badge mem-${J4.esc(key)}">${J4.esc(m.label)}</span>
+    <span class="mem-item">会员折扣 <b>${J4.esc(off)}</b></span>
+    <span class="mem-item">售后无忧期 <b>${m.afterSaleDays} 天</b></span>
+    <span class="mem-rule">满 ￥${cfg.freeShippingThreshold} 免运费 · 新客首单立减 ￥${cfg.firstOrderDiscount} · 等级按累计消费判定</span>`;
 }
 
 function statusBadge(status) {
@@ -55,22 +61,40 @@ function actionHtml(o) {
   }).join('');
 }
 
-function renderOrder(o) {
+/* 订单金额明细：按当前会员等级 + 是否首单推算，并与后端 discountAmount / shippingFee 对账；
+   一致才逐项展示（会员折扣 / 新客首单立减 / 运费），对不上只显示「优惠合计」，不编造明细 */
+function renderOrder(o, isFirstOrder) {
   const m = J4Enum.orderStatus(o.status);
   const cancelled = o.status === 'CANCELLED';
-  const extras = [];
-  if (o.shippingFee != null) extras.push(`<span class="kv-mini">运费 ${J4.fmtMoney(o.shippingFee)}</span>`);
-  if (o.discountAmount != null && Number(o.discountAmount) > 0) {
-    extras.push(`<span class="kv-mini">优惠 -${J4.fmtMoney(o.discountAmount)}</span>`);
+  const b = J4.orderBreakdown(o, {
+    memberLevel: state.memberLevel || 'REGULAR',
+    firstOrder: !!isFirstOrder,
+  });
+  const cfg = J4.pricingConfig();
+  const lv = b.memberLevel || J4Enum.memberLevel('REGULAR');
+  const offTxt = lv.discount < 1 ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : `${lv.label} · 无折扣`;
+  const segs = [`<span class="op-seg">商品金额 <b>${J4.fmtMoney(b.goodsAmount)}</b></span>`];
+  let firstTag = '';
+  if (b.matched) {
+    if (b.memberDiscount > 0) segs.push(`<span class="op-seg op-minus">会员折扣（${J4.esc(offTxt)}）<b>−${J4.fmtMoney(b.memberDiscount)}</b></span>`);
+    if (b.firstOrderDiscount > 0) {
+      segs.push(`<span class="op-seg op-minus">新客首单立减<b>−${J4.fmtMoney(b.firstOrderDiscount)}</b></span>`);
+      firstTag = '<span class="order-tag">新客首单</span>';
+    }
+    segs.push(`<span class="op-seg">运费 <b>${b.freeShipping ? `￥0.00<span class="op-sub">（满 ￥${cfg.freeShippingThreshold} 免运费）</span>` : J4.fmtMoney(b.shippingFee)}</b></span>`);
+  } else {
+    if (b.backendDiscount > 0) segs.push(`<span class="op-seg op-minus">优惠合计<b>−${J4.fmtMoney(b.backendDiscount)}</b></span>`);
+    segs.push(`<span class="op-seg">运费 <b>${J4.fmtMoney(b.backendShipping)}</b></span>`);
   }
   return `
     <div class="order-card${cancelled ? ' order-cancelled' : ''}" data-id="${J4.esc(o.orderId)}">
       <div class="order-head">
         <span class="order-no">订单号 ${J4.esc(o.orderNo)}</span>
         ${statusBadge(o.status)}
+        ${firstTag}
         <span class="order-time">${J4.fmtTime(o.createdAt)}</span>
         <span style="flex:1"></span>
-        <span class="order-amount">￥${J4.fmtPrice(o.totalAmount)}</span>
+        <span class="order-amount"><small>实付</small> ￥${J4.fmtPrice(o.totalAmount)}</span>
       </div>
       <div class="order-items">
         ${(o.items || []).map((it) => `
@@ -79,8 +103,9 @@ function renderOrder(o) {
             <span class="muted">× ${J4.esc(it.quantity)}　单价 ￥${J4.fmtPrice(it.unitPrice)}</span>
           </div>`).join('')}
       </div>
+      <div class="order-price">${segs.join('')}</div>
       <div class="order-foot">
-        <span class="muted">${extras.join('')}${J4.esc(m.note || '')}</span>
+        <span class="muted">${J4.esc(m.note || '')}</span>
         <span style="flex:1"></span>
         <span class="order-actions">${actionHtml(o)}</span>
       </div>
@@ -97,7 +122,11 @@ function renderPage() {
     return;
   }
   const totalPages = Math.max(state.totalPages || Math.ceil(state.total / 10), 1);
-  body.innerHTML = state.items.map(renderOrder).join('');
+  /* 订单按下单时间倒序：最后一页最后一条就是该买家的第一笔订单（首单立减判定口径） */
+  const onLastPage = state.page >= totalPages;
+  body.innerHTML = state.items
+    .map((o, idx) => renderOrder(o, onLastPage && idx === state.items.length - 1))
+    .join('');
   pager.innerHTML = `
     <span>共 ${state.total} 单 · 第 ${state.page} / ${totalPages} 页</span>
     <button class="btn btn-ghost btn-sm" id="prevPage" ${state.page <= 1 ? 'disabled' : ''}>上一页</button>

@@ -638,7 +638,7 @@ function renderDetail() {
         <tbody>
           ${d.pendingFailed.map((i) => `<tr>
             <td>${esc(i.username || i.name || '—')}</td><td>${esc(i.phone || '—')}</td><td>${fmtTime(i.submittedAt)}</td>
-            <td style="white-space:nowrap">
+            <td class="ops-cell">
               <button class="btn btn-outline btn-sm" data-requeue="${i.id != null ? i.id : i.intentId}">重新排队</button>
               <button class="btn btn-ghost btn-sm" data-void="${i.id != null ? i.id : i.intentId}">作废</button>
             </td>
@@ -953,7 +953,7 @@ function renderHistory(data) {
           <td>${fmtTime(h.publishedAt)}</td>
           <td>${fmtTime(h.closedAt)}</td>
           <td>${h.completedQuantity == null ? 0 : h.completedQuantity}</td>
-          <td style="white-space:nowrap">
+          <td class="ops-cell">
             <button class="btn btn-outline btn-sm" data-view="${h.id}">查看订单</button>
             <button class="btn btn-ghost btn-sm" data-onshelf="${h.id}" data-name="${esc(h.name)}">重新上架</button>
           </td>
@@ -1203,12 +1203,35 @@ async function deleteCategory(id, name) {
 let customers = [];
 let customerPage = 1;
 const CUSTOMER_PAGE_SIZE = 10;
+let customerSpend = {};   /* username -> 已完成订单累计实付（判断会员等级，口径同后端 sumCompletedSpent） */
+
+/* 会员等级：按 /api/seller/orders 全量已完成订单汇总（状态 COMPLETED 的 totalAmount 之和），
+   再用 enums.js 的 memberLevelBySpent 判档（1000 银卡 / 5000 金卡，与后端 MemberLevel 一致） */
+async function loadCustomerSpend() {
+  const map = {};
+  try {
+    let page = 1;
+    let last = 1;
+    do {
+      const d = await api('/api/seller/orders?page=' + page);
+      (d.items || []).forEach((o) => {
+        if (o.status === 'COMPLETED' && o.buyerUsername) {
+          map[o.buyerUsername] = Math.round(((map[o.buyerUsername] || 0) + Number(o.totalAmount || 0)) * 100) / 100;
+        }
+      });
+      last = d.totalPages || 1;
+      page++;
+    } while (page <= last && page <= 50);
+  } catch (e) { /* 订单取不到时会员列显示「—」，不影响客户列表 */ }
+  return map;
+}
 
 /** GET /api/seller/customers —— 接口返回全量（无分页参数），此处按 10 条/页本地分页 */
 async function loadCustomers() {
   try {
-    const data = await api('/api/seller/customers');
+    const [data, spendMap] = await Promise.all([api('/api/seller/customers'), loadCustomerSpend()]);
     customers = data.items || [];
+    customerSpend = spendMap || {};
     customerPage = 1;
     renderCustomers();
   } catch (e) {
@@ -1227,21 +1250,25 @@ function renderCustomers() {
   const start = (customerPage - 1) * CUSTOMER_PAGE_SIZE;
   const rows = customers
     .slice(start, start + CUSTOMER_PAGE_SIZE)
-    .map(
-      (b) => `<tr class="clickable" data-buyer="${b.id}" data-name="${esc(b.username)}">
+    .map((b) => {
+      const spent = Number(customerSpend[b.username] || 0);
+      const lv = J4Enum.memberLevelBySpent(spent);
+      const memKey = String(lv.key || 'REGULAR').toLowerCase();
+      return `<tr class="clickable" data-buyer="${b.id}" data-name="${esc(b.username)}">
         <td>${esc(b.username)}</td>
         <td>${esc(b.phone)}</td>
+        <td><span class="mem-badge mem-${memKey}" title="已完成订单累计实付 ￥${spent.toFixed(2)}">${esc(lv.label)}</span></td>
         <td>${b.defaultLocation ? esc(b.defaultLocation) : '<span class="muted">未填写</span>'}</td>
         <td>${fmtTime(b.createdAt)}</td>
         <td><button class="btn btn-outline btn-sm" data-detail="${b.id}">查看意向流水</button></td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   card.innerHTML = `
     <h2>客户 <span class="muted">共 ${customers.length} 位 · 按注册时间倒序 · 每页 ${CUSTOMER_PAGE_SIZE} 位</span></h2>
     <table class="table">
-      <thead><tr><th>用户名</th><th>联系电话</th><th>默认交易地点</th><th>注册时间</th><th></th></tr></thead>
+      <thead><tr><th>用户名</th><th>联系电话</th><th>会员等级</th><th>默认交易地点</th><th>注册时间</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <div class="pager">
@@ -1406,6 +1433,7 @@ function renderOrders() {
       <span style="flex:1"></span>
       <button type="button" class="btn btn-danger btn-sm" id="batchCancelBtn" disabled>批量取消选中订单</button>
     </div>
+    <div class="table-scroll">
     <table class="table">
       <thead><tr>
         <th style="width:34px"></th><th>订单号</th><th>买家</th><th>商品明细</th><th>金额</th><th>下单时间</th><th>状态</th><th>操作</th>
@@ -1424,9 +1452,9 @@ function renderOrders() {
             <td class="order-items-cell">${(o.items || []).map((it) =>
               `<div>${esc(it.productName || ('商品 #' + it.productId))} × ${esc(it.quantity)}</div>`).join('')}</td>
             <td>￥${fmtPrice(o.totalAmount)}</td>
-            <td>${fmtTime(o.createdAt)}</td>
+            <td class="nowrap">${fmtTime(o.createdAt)}</td>
             <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span></td>
-            <td style="white-space:nowrap">
+            <td class="ops-cell">
               ${next ? `<button class="btn btn-primary btn-sm" data-advance="${esc(o.orderId)}">推进到${ORDER_STATUS_LABEL(next)}</button>` : ''}
               ${isPrepared ? `<button class="btn btn-primary btn-sm" data-shipbtn="${esc(o.orderId)}">发货</button>` : ''}
               ${shipped ? `<button class="btn btn-outline btn-sm" data-logi="${esc(o.orderId)}">${o.status === 'SHIPPING' ? '物流更新' : '查看物流'}</button>` : ''}
@@ -1437,6 +1465,7 @@ function renderOrders() {
         }).join('')}
       </tbody>
     </table>
+    </div>
     <div class="pager">
       <span>共 ${orderList.total} 单 · 第 ${orderList.page} / ${totalPages} 页</span>
       <button class="btn btn-ghost btn-sm" id="oPrev" ${orderList.page <= 1 ? 'disabled' : ''}>上一页</button>
@@ -1781,11 +1810,11 @@ function renderAfterSales() {
       <td>${esc(a.orderNo || '—')}<br><span class="muted">订单项 ${esc(a.orderItemId)}</span></td>
       <td>${esc(a.buyerUsername || '—')}</td>
       <td>${esc(a.productName || '—')}</td>
-      <td style="min-width:180px">${esc(a.title)}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ''}
+      <td class="as-title-cell">${esc(a.title)}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ''}
         ${Array.isArray(a.imageUrls) && a.imageUrls.length ? `<div class="muted">凭证：${esc(a.imageUrls.join('、'))}</div>` : ''}</td>
       <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span>${pending && a.accepted ? '<div class="muted">已受理</div>' : ''}</td>
       <td>${a.resultTypeLabel ? `<b>${esc(a.resultTypeLabel)}</b> · ` : ''}${esc(a.result || '—')}</td>
-      <td style="white-space:nowrap">
+      <td class="ops-cell">
         ${pending ? `
           ${a.accepted ? '<span class="muted">已受理</span>' : `<button class="btn btn-outline btn-sm" data-as-act="accept" data-as-id="${esc(a.afterSaleId)}">受理</button>`}
           <button class="btn btn-primary btn-sm" data-as-act="result" data-as-id="${esc(a.afterSaleId)}">录入结果</button>
@@ -1804,10 +1833,12 @@ function renderAfterSales() {
       </select>
     </div>
     ${afterSaleList.items.length ? `
+    <div class="table-scroll">
     <table class="table">
       <thead><tr><th>售后单号</th><th>订单 / 订单项</th><th>买家</th><th>商品</th><th>标题 / 描述 / 凭证</th><th>状态</th><th>处理结果</th><th>操作</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    </div>
     ` : `<div class="empty" style="padding:18px">${afterSaleList.status ? '该状态下暂无售后申请' : '还没有售后申请'}</div>`}
     <div class="pager">
       <span>共 ${afterSaleList.total} 条 · 第 ${afterSaleList.page} / ${totalPages} 页</span>
