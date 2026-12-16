@@ -2,9 +2,9 @@
    迭代 4 · 前端演示数据（仅前端，不涉及任何后端代码）
    ----------------------------------------------------------------------------
    用途：
-     1. 售后接口（董嘉润 D4-2）尚未合入 develop，售后申请与历史页在 ?mock=1 下
-        仍能把「按订单项发起 → 字数/图片/超期校验 → 历史三态」整条交互演示通；
-     2. J4-5 录屏与 J4-6 走查时，用来区分「前端写错了」与「接口还没来」。
+     1. 售后接口（董嘉润 D4-2）已在本分支实现，售后申请与历史页在 ?mock=1 下
+        仍可把「按订单项发起 → 字数/图片/超期校验 → 历史三态」整条交互演示通；
+     2. J4-5 录屏与 J4-6 走查时，用来区分「前端写错了」与「演示数据本身如此」。
 
    纪律：
      - 仅显式 ?mock=1 启用（common.js 不再因 404 自动回落演示数据），
@@ -138,7 +138,7 @@ const J4Mock = (function () {
   ];
   let nextAddressId = 603;
 
-  /* 售后单：待处理 / 已受理 各一条 */
+  /* 售后单：待处理（未受理，可撤回）/ 已完成 各一条，字段对齐 AfterSaleService.toJson */
   let afterSales = [
     {
       afterSaleId: 701,
@@ -150,6 +150,11 @@ const J4Mock = (function () {
       description: '拆开包装后发现边缘有约 3cm 抽丝，附照片一张，希望换货。',
       imageUrls: [],
       status: 'PENDING',
+      statusLabel: '待处理',
+      accepted: false,
+      acceptedAt: null,
+      resultType: null,
+      resultTypeLabel: null,
       createdAt: iso(5, 15, 12),
       result: '',
     },
@@ -162,7 +167,12 @@ const J4Mock = (function () {
       title: '杯口有磕碰缺口',
       description: '两只杯子中有一只杯口破损，已拍照留证。',
       imageUrls: [],
-      status: 'APPROVED',
+      status: 'COMPLETED',
+      statusLabel: '已完成',
+      accepted: true,
+      acceptedAt: iso(9, 10, 0),
+      resultType: 'EXCHANGE',
+      resultTypeLabel: '换货',
       createdAt: iso(10, 9, 30),
       result: '已确认破损，同意补发一只，商家已发货。',
     },
@@ -430,10 +440,19 @@ const J4Mock = (function () {
       }
     }
 
-    /* ---------- 售后（D4-2 未合入，仅演示） ---------- */
+    /* ---------- 售后（D4-2 已实现，此分支为 ?mock=1 演示数据） ---------- */
     if (p === '/api/aftersales/my') {
       const items = json(afterSales).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       return { ok: true, page, pageSize: 10, total: items.length, items, memberLevel: buyer.memberLevel };
+    }
+    if (m === 'POST' && /^\/api\/aftersales\/\d+\/withdraw$/.test(p)) {
+      const id = Number(p.split('/')[3]);
+      const idx = afterSales.findIndex((a) => a.afterSaleId === id);
+      if (idx < 0) return { ok: false, error: '售后申请不存在' };
+      if (afterSales[idx].status !== 'PENDING') return { ok: false, error: '当前售后申请不可撤回' };
+      if (afterSales[idx].accepted) return { ok: false, error: '已受理的售后申请不可撤回' };
+      afterSales.splice(idx, 1);
+      return { ok: true, afterSaleId: id };
     }
     if (m === 'POST' && p === '/api/aftersales') {
       const b = body || {};
@@ -447,6 +466,11 @@ const J4Mock = (function () {
         description: b.description || '',
         imageUrls: b.imageUrls || [],
         status: 'PENDING',
+        statusLabel: '待处理',
+        accepted: false,
+        acceptedAt: null,
+        resultType: null,
+        resultTypeLabel: null,
         createdAt: iso(0, 11, 0),
         result: '',
       };

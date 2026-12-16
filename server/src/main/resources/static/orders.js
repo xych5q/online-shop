@@ -13,9 +13,19 @@ const $ = (s) => document.querySelector(s);
 
 function $$(s) { return Array.from(document.querySelectorAll(s)); }
 
-const state = { page: 1, total: 0, items: [], totalPages: 1 };
+const state = { page: 1, total: 0, items: [], totalPages: 1, memberLevel: '' };
 
 const PAID_STATES = ['PAID', 'CONFIRMED', 'PREPARED'];
+
+/* 会员等级与折扣只认后端返回的 memberLevel（GET /api/orders/my 顶层），前端不按消费金额算档 */
+function renderMember() {
+  const box = $('#memberLine');
+  if (!box) return;
+  if (!state.memberLevel) { box.innerHTML = ''; return; }
+  const m = J4Enum.memberLevel(state.memberLevel);
+  const off = m.discount < 1 ? `折扣 ${(m.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '无折扣';
+  box.innerHTML = `当前会员：<b>${J4.esc(m.label)}</b> · ${off} · 售后期 ${m.afterSaleDays} 天（等级由后端按累计消费判定）`;
+}
 
 function statusBadge(status) {
   const m = J4Enum.orderStatus(status);
@@ -109,6 +119,8 @@ async function loadOrders() {
     state.total = data.total || 0;
     state.totalPages = data.totalPages || 1;
     state.items = data.items || [];
+    state.memberLevel = data.memberLevel || '';
+    renderMember();
     renderPage();
   } catch (e) {
     if (e.status === 401) {

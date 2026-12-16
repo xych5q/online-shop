@@ -8,7 +8,7 @@
      - Carrier                 3 值：SF / ZHONGTO / YUANTO
      - ShipmentStatus          4 值：PICKED / IN_TRANSIT / OUT_FOR_DELIVERY / DELIVERED
      - MemberLevel.Level       3 值：REGULAR / SILVER / GOLD
-   售后三态（董嘉润 D4-2）尚未合入，先按 PENDING / APPROVED / REJECTED 占位并保留关键字兜底。
+   售后三态（董嘉润 D4-2）：PENDING / COMPLETED / REJECTED（待处理 / 已完成 / 已驳回）。
    页面一律经 J4Enum.xxx() 取值，枚举改名只改本文件一处，不让页面白屏。
    ============================================================================ */
 const J4Enum = {
@@ -75,13 +75,24 @@ const J4Enum = {
     },
   },
 
-  /* ---------------- 售后三态（D4-2 未合入，占位 + 兜底） ---------------- */
+  /* ---------------- 售后三态（D4-2：待处理 / 已完成 / 已驳回） ---------------- */
   afterSale: {
-    order: ['PENDING', 'APPROVED', 'REJECTED'],
+    order: ['PENDING', 'COMPLETED', 'REJECTED'],
     meta: {
       PENDING: { label: '待处理', cls: 'as-pending' },
-      APPROVED: { label: '已受理', cls: 'as-approved' },
+      COMPLETED: { label: '已完成', cls: 'as-approved' },
       REJECTED: { label: '已驳回', cls: 'as-rejected' },
+    },
+  },
+
+  /* ---------------- 商家处理结果类型（FR-A4：退货 / 退款 / 换货） ----------------
+     对应后端 AfterSaleResultType；不存在「仅退款不退货」 */
+  resultType: {
+    order: ['RETURN', 'REFUND', 'EXCHANGE'],
+    meta: {
+      RETURN: { label: '退货', hint: '退货：回补库存，但不自动重新上架；订单状态不变。' },
+      REFUND: { label: '退款', hint: '退款：按订单项实付金额原路部分退回，运费不参与退款；不回补库存。' },
+      EXCHANGE: { label: '换货', hint: '换货：无库存与资金动作；订单状态不变。' },
     },
   },
 
@@ -132,8 +143,14 @@ const J4Enum = {
     const v = String(value || '');
     if (this.afterSale.meta[v]) return Object.assign({ key: v, known: true }, this.afterSale.meta[v]);
     const up = v.toUpperCase();
-    if (/APPROVE|ACCEPT|PASS|DONE/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.APPROVED);
+    if (/COMPLETE|DONE|PASS|APPROVE|ACCEPT/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.COMPLETED);
     if (/REJECT|REFUSE|DENY/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.REJECTED);
     return Object.assign({ key: v, known: false }, this.afterSale.meta.PENDING);
+  },
+
+  afterSaleResultType(value) {
+    const v = String(value || '').toUpperCase();
+    if (this.resultType.meta[v]) return Object.assign({ key: v, known: true }, this.resultType.meta[v]);
+    return { key: v, known: false, label: v || '处理结果', hint: '' };
   },
 };

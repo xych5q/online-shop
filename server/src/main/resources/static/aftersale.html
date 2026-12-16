@@ -60,11 +60,11 @@
       </div>
       <div>
         <label>凭证图片</label>
-        <input type="file" id="fImages" accept="image/*" multiple>
-        <div class="hint">选填，最多 3 张，单张不超过 2MB。图片上传接口待董嘉润 D4-2，本页目前只做张数与大小校验和预览（不上传真实文件）。</div>
+        <input type="file" id="fImages" accept="image/jpeg,image/png" multiple>
+        <div class="hint">选填，最多 3 张，单张不超过 2MB；仅支持 JPG / PNG（与后端校验一致）。本页做张数、大小与类型校验和本地预览，当前提交凭证文件名。</div>
         <div class="img-thumbs" id="imgThumbs"></div>
       </div>
-      <div class="as-type-note">售后类型（退货 / 换货 / 维修）由商家受理时判定，客户不选类型。</div>
+      <div class="as-type-note">处理结果（退货 / 退款 / 换货）由商家受理时判定，客户不选类型。</div>
       <div class="error" id="formError"></div>
       <div class="actions" style="margin-top:0">
         <button type="button" class="btn btn-primary" id="submitBtn">提交售后申请</button>

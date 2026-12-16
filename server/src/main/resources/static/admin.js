@@ -1738,25 +1738,204 @@ async function saveTrackingNo(btn) {
   }
 }
 
-/* ---------- J4-4 售后受理页：接口（董嘉润 D4-2）尚未合入，明确提示，不伪造数据 ---------- */
+/* ---------- J4-4 售后受理页：接口（董嘉润 D4-2）已联调 ----------
+   GET  /api/seller/aftersales?page=&status=     售后申请列表（每页 10、倒序）
+   POST /api/seller/aftersales/{id}/accept        受理登记（状态仍为待处理）
+   POST /api/seller/aftersales/{id}/result        {resultType:"RETURN|REFUND|EXCHANGE", result}
+   POST /api/seller/aftersales/{id}/reject        {rejectReason} */
+const afterSaleList = { page: 1, status: '', items: [], total: 0 };
+const AFTER_SALE_META = J4Enum.afterSale.meta;
+
 function renderAfterSaleTab() {
+  afterSaleList.page = 1;
+  loadAfterSales();
+}
+
+async function loadAfterSales() {
   const card = $('#aftersalesCard');
   if (!card) return;
+  try {
+    const q = `?page=${afterSaleList.page}${afterSaleList.status ? `&status=${encodeURIComponent(afterSaleList.status)}` : ''}`;
+    const data = await api('/api/seller/aftersales' + q);
+    afterSaleList.page = data.page || 1;
+    afterSaleList.total = data.total || 0;
+    afterSaleList.items = data.items || [];
+    renderAfterSales();
+  } catch (e) {
+    card.innerHTML = `<h2>售后受理</h2><div class="empty" style="padding:18px">${esc(e.message)}</div>`;
+  }
+}
+
+function renderAfterSales() {
+  const card = $('#aftersalesCard');
+  if (!card) return;
+  const totalPages = Math.max(Math.ceil(afterSaleList.total / 10), 1);
+  const statusOptions = Object.keys(AFTER_SALE_META)
+    .map((s) => `<option value="${s}" ${afterSaleList.status === s ? 'selected' : ''}>${AFTER_SALE_META[s].label}</option>`)
+    .join('');
+  const rows = afterSaleList.items.map((a) => {
+    const meta = J4Enum.afterSaleStatus(a.status);
+    const pending = a.status === 'PENDING';
+    return `<tr>
+      <td class="order-no-cell">${esc(a.afterSaleNo || ('售后 #' + a.afterSaleId))}</td>
+      <td>${esc(a.orderNo || '—')}<br><span class="muted">订单项 ${esc(a.orderItemId)}</span></td>
+      <td>${esc(a.buyerUsername || '—')}</td>
+      <td>${esc(a.productName || '—')}</td>
+      <td style="min-width:180px">${esc(a.title)}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ''}
+        ${Array.isArray(a.imageUrls) && a.imageUrls.length ? `<div class="muted">凭证：${esc(a.imageUrls.join('、'))}</div>` : ''}</td>
+      <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span>${pending && a.accepted ? '<div class="muted">已受理</div>' : ''}</td>
+      <td>${a.resultTypeLabel ? `<b>${esc(a.resultTypeLabel)}</b> · ` : ''}${esc(a.result || '—')}</td>
+      <td style="white-space:nowrap">
+        ${pending ? `
+          ${a.accepted ? '<span class="muted">已受理</span>' : `<button class="btn btn-outline btn-sm" data-as-act="accept" data-as-id="${esc(a.afterSaleId)}">受理</button>`}
+          <button class="btn btn-primary btn-sm" data-as-act="result" data-as-id="${esc(a.afterSaleId)}">录入结果</button>
+          <button class="btn btn-ghost btn-sm" data-as-act="reject" data-as-id="${esc(a.afterSaleId)}">驳回</button>
+        ` : '<span class="muted">已处理</span>'}
+      </td>
+    </tr>`;
+  }).join('');
   card.innerHTML = `
     <h2>售后受理 <span class="muted">售后申请列表与处理结果录入</span></h2>
-    <div class="block-banner">
-      <b>售后受理接口尚未就绪（董嘉润 D4-2 未合入 develop）。</b>
-      售后域（AfterSale 聚合、申请单三态、受理与结果、售后列表与历史）尚未合入 develop，
-      当前没有任何 /api/seller/aftersales 接口，本页无法读取申请列表或录入处理结果，因此只保留入口并明确提示，不展示演示数据。
+    <div class="order-filter">
+      状态筛选
+      <select id="asStatusFilter">
+        <option value="" ${afterSaleList.status ? '' : 'selected'}>全部</option>
+        ${statusOptions}
+      </select>
     </div>
-    <div class="empty" style="padding:18px">售后申请列表为空 · 待 D4-2 合入后接真实接口</div>
+    ${afterSaleList.items.length ? `
     <table class="table">
-      <thead><tr><th>售后单号</th><th>订单 / 订单项</th><th>标题</th><th>状态</th><th>处理结果</th><th>操作</th></tr></thead>
-      <tbody><tr><td colspan="6" class="muted">暂无售后申请（接口未就绪）</td></tr></tbody>
+      <thead><tr><th>售后单号</th><th>订单 / 订单项</th><th>买家</th><th>商品</th><th>标题 / 描述 / 凭证</th><th>状态</th><th>处理结果</th><th>操作</th></tr></thead>
+      <tbody>${rows}</tbody>
     </table>
-    <div class="hint" style="margin-top:10px">待接口就绪后的受理动作：查看售后申请 → 录入处理结果（同意 / 驳回 + 结论文案）→ 状态变为已受理 / 已驳回并回写买家售后历史。售后类型（退货 / 换货 / 维修）由商家受理时判定。</div>
+    ` : `<div class="empty" style="padding:18px">${afterSaleList.status ? '该状态下暂无售后申请' : '还没有售后申请'}</div>`}
+    <div class="pager">
+      <span>共 ${afterSaleList.total} 条 · 第 ${afterSaleList.page} / ${totalPages} 页</span>
+      <button class="btn btn-ghost btn-sm" id="asPrev" ${afterSaleList.page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn btn-ghost btn-sm" id="asNext" ${afterSaleList.page >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>
+    <div class="hint" style="margin-top:10px">处理结果类型：退货 / 退款 / 换货。退货回补库存且不自动重新上架；退款按订单项实付金额原路退回（不含运费）；换货无库存和资金动作。处理结果不影响订单状态。</div>
   `;
+  const sel = $('#asStatusFilter');
+  if (sel) sel.addEventListener('change', () => {
+    afterSaleList.status = sel.value;
+    afterSaleList.page = 1;
+    loadAfterSales();
+  });
+  const prev = $('#asPrev');
+  const next = $('#asNext');
+  if (prev) prev.addEventListener('click', () => { afterSaleList.page--; loadAfterSales(); });
+  if (next) next.addEventListener('click', () => { afterSaleList.page++; loadAfterSales(); });
+  card.querySelectorAll('[data-as-act]').forEach((btn) => btn.addEventListener('click', () => {
+    const id = btn.dataset.asId;
+    if (btn.dataset.asAct === 'accept') acceptAfterSale(id);
+    if (btn.dataset.asAct === 'result') resultAfterSale(id);
+    if (btn.dataset.asAct === 'reject') rejectAfterSale(id);
+  }));
 }
+
+async function acceptAfterSale(id) {
+  if (!confirm('确认受理该售后申请？受理后买家不能撤回。')) return;
+  try {
+    await api(`/api/seller/aftersales/${id}/accept`, { method: 'POST', body: {} });
+    toast('已受理售后申请', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+/* 录入处理结果弹窗：退货回补库存、退款原路部分退回（不含运费）、换货无库存/资金动作 */
+const asModalState = { afterSaleId: null };
+
+function openAsResultModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asResultTitle').textContent = '录入处理结果' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asResultType').innerHTML = J4Enum.resultType.order
+    .map((k) => `<option value="${k}">${J4Enum.resultType.meta[k].label}（${k}）</option>`).join('');
+  $('#asResultHint').textContent = J4Enum.resultType.meta.RETURN.hint;
+  $('#asResultText').value = '';
+  $('#asResultCount').textContent = '0';
+  $('#asResultError').textContent = '';
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '提交处理结果';
+  $('#asResultModal').classList.add('show');
+  $('#asResultText').focus();
+}
+
+async function submitAsResult() {
+  const type = $('#asResultType').value;
+  const conclusion = $('#asResultText').value.trim();
+  if (!type) { $('#asResultError').textContent = '请选择处理结果类型'; return; }
+  if (!conclusion) { $('#asResultError').textContent = '处理结论不能为空'; return; }
+  if (conclusion.length > 500) { $('#asResultError').textContent = '处理结论不能超过 500 个字'; return; }
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/result`, {
+      method: 'POST',
+      body: { resultType: type, result: conclusion },
+    });
+    $('#asResultModal').classList.remove('show');
+    toast('处理结果已录入', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    $('#asResultError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '提交处理结果';
+  }
+}
+
+function openAsRejectModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asRejectTitle').textContent = '驳回售后申请' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asRejectText').value = '';
+  $('#asRejectError').textContent = '';
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '确认驳回';
+  $('#asRejectModal').classList.add('show');
+  $('#asRejectText').focus();
+}
+
+async function submitAsReject() {
+  const reason = $('#asRejectText').value.trim();
+  if (!reason) { $('#asRejectError').textContent = '驳回原因不能为空'; return; }
+  if (reason.length > 500) { $('#asRejectError').textContent = '驳回原因不能超过 500 个字'; return; }
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/reject`, {
+      method: 'POST',
+      body: { rejectReason: reason },
+    });
+    $('#asRejectModal').classList.remove('show');
+    toast('已驳回售后申请', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    $('#asRejectError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '确认驳回';
+  }
+}
+
+function resultAfterSale(id) { openAsResultModal(id); }
+function rejectAfterSale(id) { openAsRejectModal(id); }
+
+$('#asResultType').addEventListener('change', () => {
+  const k = $('#asResultType').value;
+  $('#asResultHint').textContent = J4Enum.afterSaleResultType(k).hint || '';
+});
+$('#asResultText').addEventListener('input', () => {
+  $('#asResultCount').textContent = $('#asResultText').value.length;
+});
+$('#asResultSubmitBtn').addEventListener('click', submitAsResult);
+$('#asRejectSubmitBtn').addEventListener('click', submitAsReject);
 
 /* ---------- Tab 切换 & 事件 ---------- */
 const TABS = ['current', 'orders', 'aftersales', 'categories', 'customers', 'history'];

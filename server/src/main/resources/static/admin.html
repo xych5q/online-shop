@@ -60,7 +60,7 @@
       <div class="card" id="ordersCard"></div>
     </div>
 
-    <!-- 售后受理（J4-4）：D4-2 售后域接口未合入时显示明确提示 -->
+    <!-- 售后受理（J4-4）：列表与受理/结果录入接口由 D4-2 售后域提供 -->
     <div id="tab-aftersales" style="display:none">
       <div class="card" id="aftersalesCard"></div>
     </div>
@@ -153,6 +153,50 @@
     <button class="close-x" data-close="logiModal">×</button>
     <h3 id="logiModalTitle">物流信息</h3>
     <div id="logiBody"></div>
+  </div>
+</div>
+
+<!-- 售后处理结果弹窗（FR-A4）：退货 / 退款 / 换货 三选一 + 处理结论必填（≤500 字） -->
+<div class="modal-mask" id="asResultModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="asResultModal">×</button>
+    <h3 id="asResultTitle">录入处理结果</h3>
+    <div class="form">
+      <div>
+        <label>处理结果<span class="req">*</span></label>
+        <select id="asResultType"></select>
+        <div class="hint" id="asResultHint"></div>
+      </div>
+      <div>
+        <label>处理结论<span class="req">*</span></label>
+        <textarea id="asResultText" maxlength="500" placeholder="如：已确认破损，同意退款"></textarea>
+        <div class="hint"><span id="asResultCount">0</span> / 500 字</div>
+      </div>
+      <div class="error" id="asResultError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="asResultSubmitBtn">提交处理结果</button>
+        <button type="button" class="btn btn-ghost" data-close="asResultModal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 售后驳回弹窗：驳回原因必填，买家可见 -->
+<div class="modal-mask" id="asRejectModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="asRejectModal">×</button>
+    <h3 id="asRejectTitle">驳回售后申请</h3>
+    <div class="form">
+      <div>
+        <label>驳回原因<span class="req">*</span></label>
+        <textarea id="asRejectText" maxlength="500" placeholder="请填写驳回原因（不超过 500 字），驳回后买家可重新提交一次"></textarea>
+      </div>
+      <div class="error" id="asRejectError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-danger" id="asRejectSubmitBtn">确认驳回</button>
+        <button type="button" class="btn btn-ghost" data-close="asRejectModal">取消</button>
+      </div>
+    </div>
   </div>
 </div>
 
