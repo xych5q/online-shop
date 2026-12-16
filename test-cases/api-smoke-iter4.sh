@@ -13,8 +13,9 @@
 #      撤回与驳回后重提一次、商家受理登记、退款/退货/换货结果、
 #      退货回补库存但不自动重新上架、售后不改订单状态
 #
-# 说明：个性化定价接口尚未接入 POST /api/orders（订单 shippingFee/discountAmount
-# 仍为 0），本脚本不伪造金额断言；定价由 PricingServiceTest / TC-C-16~27 覆盖。
+# 说明：个性化定价已接入 POST /api/orders（PR #65），本脚本的金额断言按
+# 商品金额 − 优惠 + 运费校验首个订单的实付金额；各档位定价规则由
+# PricingServiceTest / TC-C-16~27 覆盖。
 # 24h 订单超时回补、订单全额退款流水/渠道等 HTTP 响应不可观测的规则由现有 JUnit
 # 领域测试覆盖；售后按订单项实付退款金额暂无 HTTP 字段，见《售后域断言清单-迭代4》说明。
 # 对不可观测项本脚本不伪造断言。
@@ -255,7 +256,7 @@ expect PAY4-02 "卖家 token 不能下单" 401 '未登录或登录已失效'
 call POST /api/orders "$BT1" "{\"items\":[{\"productId\":$P_PAY,\"quantity\":1}],\"addressId\":$A2}"
 expect PAY4-03 "买家用默认地址下单成功，初始待支付" 200 '"status":"PENDING_PAYMENT"'
 O1=$(json_num orderId)
-expect_num PAY4-04 "下单应付金额=商品金额 15.00" totalAmount 15.00
+expect_num PAY4-04 "首单立减+运费后应付 13.00（商品 15 − 首单 10 + 运费 8）" totalAmount 13.00
 
 call GET "/api/products/$P_PAY" ""
 expect_num PAY4-05 "下单即扣减库存（5→4）" stock 4
@@ -278,7 +279,7 @@ expect PAY4-12 "模拟失败返回 PAYMENT_FAILED" 200 '"error":"PAYMENT_FAILED"
 call POST "/api/orders/$O1/pay" "$BT1" '{"channel":"BANK_CARD"}'
 expect PAY4-13 "失败后改银行卡渠道重试支付成功" 200 '"status":"PAID"'
 expect PAY4-14 "支付流水携带所选渠道" 200 '"serialNo":"MOCK-BANK_CARD-'
-expect PAY4-15 "支付金额等于订单应付" 200 '"amount":15.00'
+expect PAY4-15 "支付金额等于订单应付 13.00" 200 '"amount":13.00'
 
 call POST "/api/orders/$O1/pay" "$BT1" '{"channel":"ALIPAY"}'
 expect PAY4-16 "支付成功后渠道固定，不能再次支付" 400 '仅待支付订单可支付'
