@@ -355,6 +355,19 @@ public class ProductService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreStock(long productId, int quantity) {
+        doRestoreStock(productId, quantity, "取消回补");
+    }
+
+    /**
+     * 售后退货回补（迭代 4 · D4-2，SRS FR-A5）：与取消回补一样只改库存并写流水，
+     * <b>不改变商品状态、不自动恢复在售</b>；事务边界同为 MANDATORY，由售后事务统一提交。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreStockForAfterSale(long productId, int quantity) {
+        doRestoreStock(productId, quantity, "售后退货回补");
+    }
+
+    private void doRestoreStock(long productId, int quantity, String reason) {
         if (quantity <= 0) {
             throw new BizException("数量必须大于 0");
         }
@@ -365,7 +378,7 @@ public class ProductService {
         int after = before + quantity;
         product.setStock(after);
         productRepository.save(product);
-        writeStockLog(product.getId(), before, after, quantity, "取消回补", "SYSTEM");
+        writeStockLog(product.getId(), before, after, quantity, reason, "SYSTEM");
     }
 
     /**

@@ -21,6 +21,16 @@ public interface PaymentPort {
     /** 原路退款：按原支付记录渠道生成退款流水号，金额与原支付/售后口径一致。 */
     RefundResult refund(PaymentRecord original, Money amount);
 
+    /**
+     * 售后退款（D4-2）：按订单项实付金额原路部分退款。
+     *
+     * <p>amount 必须大于 0 且不超过原支付金额；不支持部分退款的适配器可沿用默认实现，
+     * 由具体渠道适配器按自身能力覆盖。
+     */
+    default RefundResult refundPartial(PaymentRecord original, Money amount) {
+        return refund(original, amount);
+    }
+
     /** 支付结果：成功时 serialNo / paidAt 非空，失败时 failureReason 非空。 */
     record PaymentResult(boolean success, String serialNo, LocalDateTime paidAt, String failureReason) {
         public static PaymentResult success(String serialNo, LocalDateTime paidAt) {

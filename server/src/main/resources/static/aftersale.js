@@ -4,13 +4,10 @@
      - 标题必填、≤30 字；描述必填、≤200 字；图片选填、最多 3 张、单张 ≤2MB
      - 订单项编号只读带入；客户不选售后类型
      - 超过售后有效期（普通/银卡 14 天、金卡 30 天）前端拦截
-   数据来源说明（2026-12-15 核对最新进度）：
-     - 售后域（董嘉润 D4-2）尚未合入 develop：/api/aftersales/* 接口不存在，
-       且已合入的 GET /api/orders/my 明细只返回 productId/productName/unitPrice/quantity，
-       **不含订单项编号 orderItemId**，真实模式下无法带入只读订单项编号。
-     - 因此本页在真实模式下明确提示「接口未就绪」并禁用申请；带 ?mock=1 时用
-       mock-data.js 的演示数据（含 completedAt 与 orderItemId）走完整交互 ——
-       不用演示数据冒充联调结果（手册红线）。
+   数据来源说明（2026-12-16 D4-2 后端联调）：
+     - 真实模式读取 GET /api/orders/my（含 memberLevel / completedAt / orderItemId）
+       与 /api/aftersales/my，提交 POST /api/aftersales；带 ?mock=1 时仍走
+       mock-data.js 的演示数据（J4.load 内部切换），不用演示数据冒充联调结果。
      - 售后三态与会员等级的枚举名走 enums.js，改名只改一处 */
 
 const $ = (s) => document.querySelector(s);
@@ -56,7 +53,7 @@ function renderItems() {
     const o = row.order;
     const it = row.item;
     const dl = row.deadline ? J4.fmtTime(row.deadline) : '—';
-    /* Order 目前没有 completedAt 字段（待 W4-1 / 董嘉润补），退化按下单时间估算，并在页面上标出来 */
+    /* 兼容未返回交易完成时间的旧数据：退化按下单时间估算，并在页面上标出来 */
     const est = o.completedAt ? '' : ' · 未返回交易完成时间，按下单时间估算';
     const tip = row.expired
       ? `<span class="as-expired">已超过售后有效期（截止 ${J4.esc(dl)}${J4.esc(est)}）</span>`
@@ -83,19 +80,6 @@ function renderItems() {
 }
 
 async function loadItems() {
-  if (!J4.mockActive()) {
-    state.member = J4Enum.memberLevel('REGULAR');
-    renderMember();
-    $('#windowHint').innerHTML += ' <b>（当前为默认普通客户口径）</b>';
-    $('#itemList').innerHTML = `
-      <div class="block-banner">
-        <b>售后接口尚未就绪（董嘉润 D4-2 未合入 develop）。</b>
-        售后申请与历史接口 /api/aftersales 尚未提供；同时订单列表接口暂未返回订单项编号（orderItemId），
-        无法带入只读订单项编号。待 D4-2 合入后本页自动接上真实接口。<br>
-        先用 <a href="/aftersale.html?mock=1">演示数据</a> 查看完整交互（按订单项发起、字数/图片/超期校验、历史三态）。
-      </div>`;
-    return;
-  }
   try {
     const d = await J4.load('/api/orders/my?page=1');
     /* 会员等级只认后端返回的等级，再经 enums.js 取售后期天数 —— 前端不按消费金额算档 */
@@ -160,7 +144,7 @@ function renderImages() {
     </div>`).join('');
 }
 
-/* 图片校验：张数与大小都拦在前端，上传接口未就绪（D4-2） */
+/* 图片校验：张数、大小、类型都拦在前端；当前接口契约只提交文件名，真实文件上传另行迭代 */
 function onPickImages(files) {
   const list = Array.from(files || []);
   for (const f of list) {
@@ -225,7 +209,7 @@ async function submit() {
     switchTab('history');
     await loadHistory();
   } catch (e) {
-    $('#formError').textContent = e.status === 404 ? '售后接口尚未就绪（董嘉润 D4-2 未合入）' : e.message;
+    $('#formError').textContent = e.message;
   } finally {
     btn.disabled = false;
   }
@@ -233,14 +217,6 @@ async function submit() {
 
 /* ---------- 售后历史 ---------- */
 async function loadHistory() {
-  if (!J4.mockActive()) {
-    $('#historyList').innerHTML = `
-      <div class="block-banner">
-        <b>售后历史接口尚未就绪（董嘉润 D4-2 未合入 develop）。</b>
-        待 /api/aftersales/my 合入后，这里会显示每条售后的处理状态（待处理 / 已受理 / 已驳回）与处理结果。
-      </div>`;
-    return;
-  }
   try {
     const d = await J4.load('/api/aftersales/my?page=1');
     if (d && d.memberLevel) {
