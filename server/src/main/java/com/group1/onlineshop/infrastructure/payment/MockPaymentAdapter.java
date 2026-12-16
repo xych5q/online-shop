@@ -44,6 +44,24 @@ public class MockPaymentAdapter implements PaymentPort {
         return RefundResult.success(nextSerial("REFUND-" + original.method().name()), LocalDateTime.now());
     }
 
+    /**
+     * 售后退款：允许按订单项部分退款，但不能超过原支付金额（D4-2）。
+     * 原路退款的渠道规则与全额退款一致。
+     */
+    @Override
+    public RefundResult refundPartial(PaymentRecord original, Money amount) {
+        if (original == null || amount == null) {
+            return RefundResult.failure("原支付记录或退款金额不能为空");
+        }
+        if (amount.amount().signum() <= 0) {
+            return RefundResult.failure("退款金额必须大于 0");
+        }
+        if (amount.amount().compareTo(original.amount().amount()) > 0) {
+            return RefundResult.failure("退款金额不能超过原支付金额");
+        }
+        return RefundResult.success(nextSerial("REFUND-" + original.method().name()), LocalDateTime.now());
+    }
+
     private String nextSerial(String prefix) {
         return "MOCK-" + prefix + "-" + LocalDateTime.now().format(SERIAL_TIME)
                 + "-" + ThreadLocalRandom.current().nextInt(1000, 10000);

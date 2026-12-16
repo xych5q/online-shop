@@ -274,7 +274,11 @@ public class OrderService {
         int cur = clampPage(page, total);
         Page<Order> result = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(
                 buyer.getId(), PageRequest.of(cur - 1, 10));
-        return pagePayload(result.getContent(), result.getTotalElements(), cur);
+        Map<String, Object> payload = pagePayload(result.getContent(), result.getTotalElements(), cur);
+        MemberLevel level = MemberLevel.fromTotalSpent(
+                orderQueryService.sumCompletedSpent(buyer.getId()));
+        payload.put("memberLevel", level.level().name());
+        return payload;
     }
 
     // ---------------------------------------------------------------- 买家取消 C1
@@ -608,6 +612,7 @@ public class OrderService {
                     .map(oi -> {
                         Product product = products.get(oi.getProductId());
                         return Map.<String, Object>of(
+                                "orderItemId", oi.getId(),
                                 "productId", oi.getProductId(),
                                 "productName", product == null ? "" : product.getName(),
                                 "unitPrice", product == null ? BigDecimal.ZERO : product.getPrice(),
@@ -625,6 +630,7 @@ public class OrderService {
             row.put("shippingFee", order.getShippingFee());
             row.put("discountAmount", order.getDiscountAmount());
             row.put("createdAt", order.getCreatedAt().toString());
+            row.put("completedAt", completedAt(order));
             row.put("items", detail);
             return row;
         }).collect(Collectors.toList());
@@ -637,6 +643,21 @@ public class OrderService {
         payload.put("total", total);
         payload.put("items", items);
         return payload;
+    }
+
+    /**
+     * 交易完成时间：P1 口径订单表只有 createdAt，完成时间从订单审计日志取
+     * 最近一次 toStatus=COMPLETED 的记录；历史订单无审计日志时退化用订单创建时间。
+     */
+    private String completedAt(Order order) {
+        if (order.getStatus() != Order.Status.COMPLETED) {
+            return null;
+        }
+        return orderAuditLogRepository.findAllByOrderIdOrderByCreatedAtDesc(order.getId()).stream()
+                .filter(log -> "COMPLETED".equals(log.getToStatus()))
+                .map(log -> log.getCreatedAt().toString())
+                .findFirst()
+                .orElse(order.getCreatedAt().toString());
     }
 
     /** 页码从 1 起、越界取末页（SRS §5 分页口径） */
