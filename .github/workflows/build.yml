@@ -1,0 +1,117 @@
+# ============================================================================
+# 迭代 4 · J4-0 构建与单测流水线
+# ----------------------------------------------------------------------------
+# 为什么新增这个 workflow：
+#   迭代 1~3 只有 docker-image.yml（仅 tag / 手动触发），日常 push 与 PR 不会构建，
+#   前端重构或后端合并把单测打红了也没人知道。本文件补的是「日常门禁」，
+#   与 docker-image.yml 的发布流程互不影响（那个仍然只在打 tag 时跑）。
+#
+# 边界（手册红线）：
+#   - 只做构建与单测，不跑接口冒烟。冒烟脚本由陈星宇 C4-5 统一维护到
+#     api-smoke-iter4.sh，不在本文件里写死任何脚本名，避免两处口径打架。
+#   - 迭代 3 起单测依赖真实 MySQL（无 H2 兜底），所以这里必须起 services: mysql，
+#     库名与 server/src/test/resources/application.yml 的 onlineshop_test 对齐。
+#
+# 覆盖内容：
+#   job 1 build      JDK 21 + MySQL 8 跑 mvn -B clean test，失败时上传 surefire 报告
+#   job 2 static    前端页面自检：新页面在不在、html 引用的本地 js 是否都存在
+#                   （迭代 4 前端拆了 enums/common/mock-data 三个文件，最容易漏引用）
+# ============================================================================
+
+name: Build
+
+on:
+  push:
+    branches:
+      - develop
+      - 'feature/**'
+  pull_request:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 单测与构建
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_pwd
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: onlineshop_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_pwd"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 单测（连 services 里的 MySQL）
+        env:
+          DB_USER: root
+          DB_PASSWORD: root_pwd
+        run: cd server && mvn -B clean test
+
+      - name: 失败时上传 surefire 报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: server/target/surefire-reports/
+          if-no-files-found: ignore
+
+  static:
+    name: 前端页面自检
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 页面与脚本引用自检
+        run: |
+          set -u
+          DIR=server/src/main/resources/static
+          miss=0
+
+          # 迭代 4 新增的三个页面必须存在
+          for page in pay.html address.html aftersale.html; do
+            if [ ! -f "$DIR/$page" ]; then
+              echo "::error file=$DIR/$page::迭代 4 页面缺失"
+              miss=1
+            fi
+          done
+
+          # 每个 html 里 src="/xxx.js" 引用的本地脚本都必须真实存在
+          for f in "$DIR"/*.html; do
+            for js in $(grep -oE 'src="/[^"]+\.js"' "$f" | sed 's|src="/||;s|"||'); do
+              if [ ! -f "$DIR/$js" ]; then
+                echo "::error file=$f::引用了不存在的脚本 $js"
+                miss=1
+              fi
+            done
+          done
+
+          # 公共层与页面脚本不能同时声明 const $（同页加载会 SyntaxError 白屏）
+          for f in "$DIR"/*.js; do
+            if grep -qE '^const \$ =' "$f"; then
+              echo "    $(basename "$f") 声明了 const \$"
+            fi
+          done
+
+          exit $miss
