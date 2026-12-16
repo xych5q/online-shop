@@ -85,6 +85,17 @@ const J4Enum = {
     },
   },
 
+  /* ---------------- 商家处理结果类型（FR-A4：退货 / 退款 / 换货） ----------------
+     对应后端 AfterSaleResultType；不存在「仅退款不退货」 */
+  resultType: {
+    order: ['RETURN', 'REFUND', 'EXCHANGE'],
+    meta: {
+      RETURN: { label: '退货', hint: '退货：回补库存，但不自动重新上架；订单状态不变。' },
+      REFUND: { label: '退款', hint: '退款：按订单项实付金额原路部分退回，运费不参与退款；不回补库存。' },
+      EXCHANGE: { label: '换货', hint: '换货：无库存与资金动作；订单状态不变。' },
+    },
+  },
+
   /* ---------------- 取值函数（带兜底，未知值原样显示不猜动作） ---------------- */
 
   orderStatus(value) {
@@ -135,5 +146,11 @@ const J4Enum = {
     if (/COMPLETE|DONE|PASS|APPROVE|ACCEPT/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.COMPLETED);
     if (/REJECT|REFUSE|DENY/.test(up)) return Object.assign({ key: v, known: false }, this.afterSale.meta.REJECTED);
     return Object.assign({ key: v, known: false }, this.afterSale.meta.PENDING);
+  },
+
+  afterSaleResultType(value) {
+    const v = String(value || '').toUpperCase();
+    if (this.resultType.meta[v]) return Object.assign({ key: v, known: true }, this.resultType.meta[v]);
+    return { key: v, known: false, label: v || '处理结果', hint: '' };
   },
 };

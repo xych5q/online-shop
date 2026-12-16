@@ -1845,50 +1845,97 @@ async function acceptAfterSale(id) {
   }
 }
 
-async function resultAfterSale(id) {
-  const raw = prompt('处理结果类型：RETURN=退货 / REFUND=退款 / EXCHANGE=换货', 'RETURN');
-  if (raw == null) return;
-  const type = raw.trim().toUpperCase();
-  if (!['RETURN', 'REFUND', 'EXCHANGE'].includes(type)) {
-    toast('结果类型只能是 RETURN / REFUND / EXCHANGE', 'err');
-    return;
-  }
-  const conclusion = prompt('请输入处理结果说明：');
-  if (conclusion == null) return;
-  if (!conclusion.trim()) {
-    toast('处理结果说明不能为空', 'err');
-    return;
-  }
+/* 录入处理结果弹窗：退货回补库存、退款原路部分退回（不含运费）、换货无库存/资金动作 */
+const asModalState = { afterSaleId: null };
+
+function openAsResultModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asResultTitle').textContent = '录入处理结果' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asResultType').innerHTML = J4Enum.resultType.order
+    .map((k) => `<option value="${k}">${J4Enum.resultType.meta[k].label}（${k}）</option>`).join('');
+  $('#asResultHint').textContent = J4Enum.resultType.meta.RETURN.hint;
+  $('#asResultText').value = '';
+  $('#asResultCount').textContent = '0';
+  $('#asResultError').textContent = '';
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '提交处理结果';
+  $('#asResultModal').classList.add('show');
+  $('#asResultText').focus();
+}
+
+async function submitAsResult() {
+  const type = $('#asResultType').value;
+  const conclusion = $('#asResultText').value.trim();
+  if (!type) { $('#asResultError').textContent = '请选择处理结果类型'; return; }
+  if (!conclusion) { $('#asResultError').textContent = '处理结论不能为空'; return; }
+  if (conclusion.length > 500) { $('#asResultError').textContent = '处理结论不能超过 500 个字'; return; }
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
   try {
-    await api(`/api/seller/aftersales/${id}/result`, {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/result`, {
       method: 'POST',
-      body: { resultType: type, result: conclusion.trim() },
+      body: { resultType: type, result: conclusion },
     });
+    $('#asResultModal').classList.remove('show');
     toast('处理结果已录入', 'ok');
     loadAfterSales();
   } catch (e) {
-    toast(e.message, 'err');
+    $('#asResultError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '提交处理结果';
   }
 }
 
-async function rejectAfterSale(id) {
-  const reason = prompt('请输入驳回原因：');
-  if (reason == null) return;
-  if (!reason.trim()) {
-    toast('驳回原因不能为空', 'err');
-    return;
-  }
+function openAsRejectModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asRejectTitle').textContent = '驳回售后申请' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asRejectText').value = '';
+  $('#asRejectError').textContent = '';
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '确认驳回';
+  $('#asRejectModal').classList.add('show');
+  $('#asRejectText').focus();
+}
+
+async function submitAsReject() {
+  const reason = $('#asRejectText').value.trim();
+  if (!reason) { $('#asRejectError').textContent = '驳回原因不能为空'; return; }
+  if (reason.length > 500) { $('#asRejectError').textContent = '驳回原因不能超过 500 个字'; return; }
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
   try {
-    await api(`/api/seller/aftersales/${id}/reject`, {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/reject`, {
       method: 'POST',
-      body: { rejectReason: reason.trim() },
+      body: { rejectReason: reason },
     });
+    $('#asRejectModal').classList.remove('show');
     toast('已驳回售后申请', 'ok');
     loadAfterSales();
   } catch (e) {
-    toast(e.message, 'err');
+    $('#asRejectError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '确认驳回';
   }
 }
+
+function resultAfterSale(id) { openAsResultModal(id); }
+function rejectAfterSale(id) { openAsRejectModal(id); }
+
+$('#asResultType').addEventListener('change', () => {
+  const k = $('#asResultType').value;
+  $('#asResultHint').textContent = J4Enum.afterSaleResultType(k).hint || '';
+});
+$('#asResultText').addEventListener('input', () => {
+  $('#asResultCount').textContent = $('#asResultText').value.length;
+});
+$('#asResultSubmitBtn').addEventListener('click', submitAsResult);
+$('#asRejectSubmitBtn').addEventListener('click', submitAsReject);
 
 /* ---------- Tab 切换 & 事件 ---------- */
 const TABS = ['current', 'orders', 'aftersales', 'categories', 'customers', 'history'];

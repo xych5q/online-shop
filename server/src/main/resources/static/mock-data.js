@@ -138,7 +138,7 @@ const J4Mock = (function () {
   ];
   let nextAddressId = 603;
 
-  /* 售后单：待处理 / 已受理 各一条 */
+  /* 售后单：待处理（未受理，可撤回）/ 已完成 各一条，字段对齐 AfterSaleService.toJson */
   let afterSales = [
     {
       afterSaleId: 701,
@@ -150,6 +150,11 @@ const J4Mock = (function () {
       description: '拆开包装后发现边缘有约 3cm 抽丝，附照片一张，希望换货。',
       imageUrls: [],
       status: 'PENDING',
+      statusLabel: '待处理',
+      accepted: false,
+      acceptedAt: null,
+      resultType: null,
+      resultTypeLabel: null,
       createdAt: iso(5, 15, 12),
       result: '',
     },
@@ -162,7 +167,12 @@ const J4Mock = (function () {
       title: '杯口有磕碰缺口',
       description: '两只杯子中有一只杯口破损，已拍照留证。',
       imageUrls: [],
-      status: 'APPROVED',
+      status: 'COMPLETED',
+      statusLabel: '已完成',
+      accepted: true,
+      acceptedAt: iso(9, 10, 0),
+      resultType: 'EXCHANGE',
+      resultTypeLabel: '换货',
       createdAt: iso(10, 9, 30),
       result: '已确认破损，同意补发一只，商家已发货。',
     },
@@ -435,6 +445,15 @@ const J4Mock = (function () {
       const items = json(afterSales).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       return { ok: true, page, pageSize: 10, total: items.length, items, memberLevel: buyer.memberLevel };
     }
+    if (m === 'POST' && /^\/api\/aftersales\/\d+\/withdraw$/.test(p)) {
+      const id = Number(p.split('/')[3]);
+      const idx = afterSales.findIndex((a) => a.afterSaleId === id);
+      if (idx < 0) return { ok: false, error: '售后申请不存在' };
+      if (afterSales[idx].status !== 'PENDING') return { ok: false, error: '当前售后申请不可撤回' };
+      if (afterSales[idx].accepted) return { ok: false, error: '已受理的售后申请不可撤回' };
+      afterSales.splice(idx, 1);
+      return { ok: true, afterSaleId: id };
+    }
     if (m === 'POST' && p === '/api/aftersales') {
       const b = body || {};
       const item = {
@@ -447,6 +466,11 @@ const J4Mock = (function () {
         description: b.description || '',
         imageUrls: b.imageUrls || [],
         status: 'PENDING',
+        statusLabel: '待处理',
+        accepted: false,
+        acceptedAt: null,
+        resultType: null,
+        resultTypeLabel: null,
         createdAt: iso(0, 11, 0),
         result: '',
       };

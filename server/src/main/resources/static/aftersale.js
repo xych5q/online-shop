@@ -144,7 +144,8 @@ function renderImages() {
     </div>`).join('');
 }
 
-/* 图片校验：张数、大小、类型都拦在前端；当前接口契约只提交文件名，真实文件上传另行迭代 */
+/* 图片校验：张数、大小、类型都拦在前端；类型与后端 AfterSaleImage 一致（仅 JPG/PNG），
+   当前接口契约只提交文件名，真实文件上传另行迭代 */
 function onPickImages(files) {
   const list = Array.from(files || []);
   for (const f of list) {
@@ -156,8 +157,8 @@ function onPickImages(files) {
       J4.toast(`「${f.name}」超过 2MB，已跳过`, 'err');
       continue;
     }
-    if (!/^image\//.test(f.type)) {
-      J4.toast(`「${f.name}」不是图片，已跳过`, 'err');
+    if (!/\.(jpe?g|png)$/i.test(f.name) || (f.type && !/^image\/(jpeg|jpg|png)$/i.test(f.type))) {
+      J4.toast(`「${f.name}」仅支持 JPG / PNG 图片，已跳过`, 'err');
       continue;
     }
     state.images.push({ name: f.name, size: f.size, url: URL.createObjectURL(f) });
@@ -228,21 +229,55 @@ async function loadHistory() {
       $('#historyList').innerHTML = '<div class="empty">还没有售后记录。<br>交易完成的订单可以在这里发起申请。</div>';
       return;
     }
-    $('#historyList').innerHTML = items.map((a) => `
+    $('#historyList').innerHTML = items.map((a) => {
+      const meta = J4Enum.afterSaleStatus(a.status);
+      const canWithdraw = a.status === 'PENDING' && !a.accepted;
+      const resultHtml = a.result
+        ? `<div class="as-history-result">${a.status === 'REJECTED'
+            ? '<b>驳回原因：</b>'
+            : `<b>处理结果${a.resultTypeLabel ? '（' + J4.esc(a.resultTypeLabel) + '）' : ''}：</b>`}${J4.esc(a.result)}</div>`
+        : '<div class="as-history-result muted">商家尚未给出处理结果。</div>';
+      const imgs = Array.isArray(a.imageUrls) && a.imageUrls.length
+        ? `<div class="as-history-meta">凭证：${a.imageUrls.map((u) => J4.esc(String(u).startsWith('data:') ? '图片凭证' : u)).join('、')}</div>`
+        : '';
+      return `
       <div class="as-history">
         <div class="as-item-head">
           <span class="order-no">${J4.esc(a.afterSaleNo || ('售后单 #' + a.afterSaleId))}</span>
-          ${statusBadge(a.status)}
+          <span class="order-badge ${meta.cls}">${J4.esc(a.statusLabel || meta.label)}</span>
+          ${a.accepted ? `<span class="muted">商家已受理${a.acceptedAt ? ' · ' + J4.fmtTime(a.acceptedAt) : ''}</span>` : ''}
           <span style="flex:1"></span>
           <span class="order-time">${J4.fmtTime(a.createdAt)}</span>
         </div>
         <div class="as-history-title">${J4.esc(a.title)}</div>
         <div class="as-history-meta">订单项 ${J4.esc(a.orderItemId)} · ${J4.esc(a.productName || '')}</div>
         ${a.description ? `<div class="as-history-desc">${J4.esc(a.description)}</div>` : ''}
-        ${a.result ? `<div class="as-history-result"><b>处理结果：</b>${J4.esc(a.result)}</div>` : '<div class="as-history-result muted">商家尚未给出处理结果。</div>'}
-      </div>`).join('');
+        ${imgs}
+        ${resultHtml}
+        ${(canWithdraw || a.accepted) ? `
+        <div class="as-item-foot" style="justify-content:space-between;align-items:center;margin-top:8px">
+          <span class="muted" style="font-size:12px">${canWithdraw ? '待处理且商家尚未受理，可撤回后重新申请（撤回将删除本条申请）' : '商家已受理，不可撤回'}</span>
+          ${canWithdraw ? `<button type="button" class="btn btn-ghost btn-sm" data-withdraw="${J4.esc(a.afterSaleId)}">撤回申请</button>` : ''}
+        </div>` : ''}
+      </div>`;
+    }).join('');
   } catch (e) {
     $('#historyList').innerHTML = `<div class="empty">${J4.esc(e.message)}</div>`;
+  }
+}
+
+/* 撤回申请（C.3.2-4）：仅待处理且商家尚未受理；撤回后删除申请记录，可重新提交 */
+async function withdrawAfterSale(afterSaleId, btn) {
+  if (!confirm('确认撤回该售后申请？撤回后本条申请将被删除，可重新提交。')) return;
+  btn.disabled = true;
+  try {
+    await J4.submit(`/api/aftersales/${encodeURIComponent(afterSaleId)}/withdraw`, { method: 'POST', body: {} });
+    J4.toast('售后申请已撤回', 'ok');
+    await loadHistory();
+    await loadItems();
+  } catch (e) {
+    btn.disabled = false;
+    J4.toast(e.message, 'err');
   }
 }
 
@@ -272,6 +307,10 @@ $('#imgThumbs').addEventListener('click', (e) => {
   if (!b) return;
   state.images.splice(Number(b.dataset.del), 1);
   renderImages();
+});
+$('#historyList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-withdraw]');
+  if (b) withdrawAfterSale(b.dataset.withdraw, b);
 });
 $('#submitBtn').addEventListener('click', submit);
 $('#resetBtn').addEventListener('click', resetForm);
