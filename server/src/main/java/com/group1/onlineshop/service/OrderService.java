@@ -593,7 +593,10 @@ public class OrderService {
                 + ThreadLocalRandom.current().nextInt(100, 1000);
     }
 
-    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5） */
+    /**
+     * 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5）
+     * + 售后联调字段（orderItemId / completedAt / memberLevel，见接口设计 v4 §2.6）。
+     */
     private Map<String, Object> pagePayload(List<Order> orders, long total, int page) {
         List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
         List<Long> buyerIds = orders.stream().map(Order::getBuyerId).distinct().collect(Collectors.toList());
@@ -605,6 +608,13 @@ public class OrderService {
                 .flatMap(List::stream).map(OrderItem::getProductId).distinct().collect(Collectors.toList());
         Map<Long, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
+
+        // 售后期 14/30 天由会员等级决定；按每笔订单的下单客户实时汇总，不回写 Buyer。
+        Map<Long, String> memberLevelByBuyer = new LinkedHashMap<>();
+        for (Long buyerId : buyerIds) {
+            memberLevelByBuyer.put(buyerId, MemberLevel.fromTotalSpent(
+                    orderQueryService.sumCompletedSpent(buyerId)).level().name());
+        }
 
         List<Map<String, Object>> items = orders.stream().map(order -> {
             List<Map<String, Object>> detail = itemsByOrder
@@ -629,6 +639,7 @@ public class OrderService {
             row.put("totalAmount", order.getTotalAmount());
             row.put("shippingFee", order.getShippingFee());
             row.put("discountAmount", order.getDiscountAmount());
+            row.put("memberLevel", memberLevelByBuyer.get(order.getBuyerId()));
             row.put("createdAt", order.getCreatedAt().toString());
             row.put("completedAt", completedAt(order));
             row.put("items", detail);
