@@ -10,6 +10,96 @@
 const $ = (s) => document.querySelector(s);
 
 let lines = [];   /* [{productId,name,unitPrice,quantity,subtotal}] */
+let addresses = [];          /* 地址簿（GET /api/addresses，D4-3 已就绪） */
+let selectedAddressId = '';  /* 选中地址 id；为空时按下单默认交易地点（旧口径） */
+let memberLevel = '';        /* 当前会员等级（GET /api/orders/my 顶层 memberLevel） */
+let firstOrder = false;      /* 是否新客首单：该买家还没有任何订单（total === 0） */
+let pricingKnown = false;    /* 会员/首单信息是否取到（取不到时按普通客户、非首单预估并注明） */
+
+/* 会员等级与是否首单：前端只认后端返回值，不自己按消费金额算档 */
+async function loadPricingContext() {
+  try {
+    const d = await api('/api/orders/my?page=1');
+    memberLevel = d.memberLevel || 'REGULAR';
+    firstOrder = Number(d.total || 0) === 0;
+    pricingKnown = true;
+  } catch (e) {
+    memberLevel = 'REGULAR';
+    firstOrder = false;
+    pricingKnown = false;
+  }
+}
+
+/* 结算前金额预估：规则与后端 OrderPricingService 一致（J4.quotePricing），最终以下单结果为准 */
+function checkoutQuote() {
+  return J4.quotePricing(totalOf(), { memberLevel: memberLevel || 'REGULAR', firstOrder });
+}
+
+function renderPriceBreakdown() {
+  const q = checkoutQuote();
+  const cfg = J4.pricingConfig();
+  const lv = q.memberLevel;
+  const offTxt = lv.discount < 1
+    ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折`
+    : `${lv.label} · 无折扣`;
+  const shipTxt = q.freeShipping
+    ? `已满 ￥${cfg.freeShippingThreshold} 免运费`
+    : `未满 ￥${cfg.freeShippingThreshold}，收 ￥${cfg.shippingFee.toFixed(2)}`;
+  const rows = [
+    ['商品金额', `￥${fmtPrice(q.goodsAmount)}`, ''],
+    [`会员折扣（${offTxt}）`, q.memberDiscount > 0 ? `−￥${fmtPrice(q.memberDiscount)}` : '￥0.00', q.memberDiscount > 0 ? 'pb-minus' : ''],
+    [`新客首单立减${firstOrder ? '' : '（仅新客首单可享）'}`, firstOrder ? `−￥${fmtPrice(q.firstOrderDiscount)}` : '不适用', firstOrder ? 'pb-minus' : 'pb-muted'],
+    [`运费（满 ￥${cfg.freeShippingThreshold} 免运费）`, `￥${fmtPrice(q.shippingFee)}（${shipTxt}）`, ''],
+  ];
+  return `
+    <div class="price-breakdown">
+      <div class="pb-title">金额明细</div>
+      ${rows.map(([k, v, cls]) => `<div class="pb-row ${cls}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+      <div class="pb-row pb-total"><span>预计应付</span><b>￥${fmtPrice(q.payable)}</b></div>
+      <div class="pb-note">${pricingKnown
+        ? '按当前会员等级与首单规则预估，最终以下单结果为准。'
+        : '未获取到会员信息，按普通客户、非首单预估，最终以下单结果为准。'}</div>
+    </div>`;
+}
+
+/* 收货地址选择区：默认选中默认地址；没有地址时提示按下单默认地点 */
+function renderAddr() {
+  const box = $('#checkoutAddr');
+  if (!box) return;
+  if (!addresses.length) {
+    box.innerHTML = `<div class="hint" style="margin-bottom:10px">
+      还没有收货地址，将按账号默认交易地点下单。可 <a href="/address.html">去添加收货地址</a>（最多 10 个）。
+    </div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="form" style="margin-bottom:12px">
+      <div>
+        <label>收货地址（整单共用一个）</label>
+        <select id="addrSelect">
+          ${addresses.map((a) => `<option value="${esc(a.id)}" ${String(a.id) === String(selectedAddressId) ? 'selected' : ''}>
+            ${esc(a.receiver)} ${esc(a.phone)}　${esc(a.fullText || (a.province + a.city + a.detail))}${a.defaultAddress ? '（默认）' : ''}
+          </option>`).join('')}
+        </select>
+        <div class="hint">下单时把该地址抄进订单快照，之后改地址或删地址不影响已下单。可 <a href="/address.html">管理收货地址</a>。</div>
+      </div>
+    </div>`;
+  const sel = $('#addrSelect');
+  if (sel) sel.addEventListener('change', () => { selectedAddressId = sel.value; });
+}
+
+async function loadAddresses() {
+  try {
+    const d = await api('/api/addresses');
+    addresses = (d && d.items) || [];
+    const def = addresses.find((a) => a.defaultAddress) || addresses[0];
+    selectedAddressId = def ? String(def.id) : '';
+  } catch (e) {
+    addresses = [];
+    selectedAddressId = '';
+  }
+  renderAddr();
+}
 
 function toast(msg, type) {
   const t = $('#toast');
@@ -77,7 +167,7 @@ function renderDetail() {
           </tr>`).join('')}
       </tbody>
     </table>
-    <div class="checkout-total">合计：<b>￥${fmtPrice(totalOf())}</b></div>
+    ${renderPriceBreakdown()}
   `;
   $('#checkoutOps').style.display = '';
   $('#checkoutOps').innerHTML = `
@@ -119,20 +209,35 @@ async function placeOrder() {
       renderBlocked(v.blocked || [], v.shortages || []);
       return;
     }
-    const data = await api('/api/orders', { method: 'POST', body: { items: payloadItems() } });
+    const orderBody = { items: payloadItems() };
+    if (selectedAddressId) orderBody.addressId = Number(selectedAddressId);
+    const data = await api('/api/orders', { method: 'POST', body: orderBody });
     sessionStorage.removeItem('checkout_items');
+    const statusLabel = (typeof J4Enum !== 'undefined') ? J4Enum.orderStatus(data.status).label : '待支付';
+    /* 下单成功：预估明细与后端实付一致时，把优惠拆开展示 */
+    const q = checkoutQuote();
+    const matched = Math.abs(q.payable - Number(data.totalAmount)) < 0.005;
+    const priceLine = matched
+      ? `商品金额 ￥${fmtPrice(q.goodsAmount)}`
+        + (q.memberDiscount > 0 ? ` − 会员折扣 ￥${fmtPrice(q.memberDiscount)}` : '')
+        + (q.firstOrderDiscount > 0 ? ` − 新客首单 ￥${fmtPrice(q.firstOrderDiscount)}` : '')
+        + (q.shippingFee > 0 ? ` + 运费 ￥${fmtPrice(q.shippingFee)}` : `（已满 ￥${J4.pricingConfig().freeShippingThreshold}，免运费）`)
+        + ` = 实付 ￥${fmtPrice(q.payable)}<br>`
+      : '';
     $('#checkoutBody').innerHTML = `
       <div class="ok-banner">
         <b>下单成功。</b>
-        订单号：${esc(data.orderNo)}（状态：客户下单）<br>
-        应付金额：￥${fmtPrice(data.totalAmount)}，请与卖家线下当面交易。<br><br>
-        <a class="back-link" href="/orders.html">查看我的订单 →</a>　
+        订单号：${esc(data.orderNo)}（状态：${esc(statusLabel)}）<br>
+        ${priceLine}
+        应付金额：￥${fmtPrice(data.totalAmount)}，请到支付页选择渠道完成模拟支付。<br><br>
+        <a class="btn btn-primary btn-sm" href="/pay.html?orderId=${esc(data.orderId)}">去支付 →</a>　
+        <a class="back-link" href="/orders.html">查看我的订单</a>　
         <a class="back-link" href="/">继续挑选商品</a>　
         <a class="back-link" href="/cart.html">返回购物车（未结算商品已保留）</a>
       </div>
     `;
     $('#checkoutOps').style.display = 'none';
-    toast('下单成功', 'ok');
+    toast('下单成功，请完成支付', 'ok');
   } catch (e) {
     /* 后端整单拦截（400）：G11/B.2.3-3，整单不生效、库存不变 */
     document.querySelectorAll('.block-banner').forEach((el) => el.remove());
@@ -174,6 +279,8 @@ async function init() {
       renderEmpty('勾选的商品已不在购物车中。<br>', '<a class="back-link" href="/cart.html">重新去购物车勾选</a>');
       return;
     }
+    await loadAddresses();
+    await loadPricingContext();
     renderDetail();
   } catch (e) {
     if (e.status === 401) {

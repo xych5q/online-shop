@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -42,6 +43,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 下架商品拒绝结算、下单移出已勾选、买家/商家取消窗口、批量取消两类核心用例
  * （全过生效 / 含一单不可取消整批拦截）、G7 恢复分流、P5 分页、P2 审计两项。
  * 数据源一律 MySQL（J3-0，不留 H2），测试库 onlineshop_test + create-drop。
+ *
+ * <p><b>迭代 4 · v4 状态机适配（W4-1/W4-4，2026-12-15）</b>：原「下单即 PLACED」与
+ * 「advance 四步直达 COMPLETED」断言因 7 态状态机替换旧 5 态而退役：下单终态改为
+ * PENDING_PAYMENT；advance 仅 PAID→CONFIRMED→PREPARED；SHIPPING 由 ship 触发，
+ * COMPLETED 由客户 confirmReceipt 触发。原 A-01~A-31 用例意图全部保留，仅按 v4 正规
+ * 路径补支付、发货、确认收货步骤；支付与推进的 P2 审计口径随动作数由 2 条变 3 条。
+ * L4-4 计价接入后，A-01/A-02/A-05 原「总额=Σ单价×数量」断言退役，改为实付
+ * 「商品金额−优惠+运费」，并校验 shippingFee/discountAmount/totalAmount 三字段落库。
  */
 @SpringBootTest
 class OrderServiceTest {
@@ -101,7 +110,7 @@ class OrderServiceTest {
         Seller seller = sellerRepository.findByUsername("admin").orElseGet(Seller::new);
         seller.setUsername("admin");
         if (seller.getPasswordHash() == null) {
-            seller.setPasswordHash("x");
+            seller.setPasswordHash(new BCryptPasswordEncoder().encode("seller123"));
         }
         seller.setToken(TOKEN_S);
         sellerRepository.save(seller);
@@ -113,7 +122,7 @@ class OrderServiceTest {
 
     // ---------- 下单 O0 ----------
 
-    /** A-01/A-02/A-05：多件一笔订单、按件扣减、扣零售罄自动下架、总额=Σ单价×数量。 */
+    /** A-01/A-02/A-05：多件一笔订单、按件扣减、扣零售罄自动下架；商品金额=Σ单价×数量，实付=商品金额−优惠+运费。 */
     @Test
     void 多件下单生成一笔订单并按件扣减() {
         Map<String, Object> result = orderService.placeOrder(TOKEN_A, items(
@@ -123,7 +132,8 @@ class OrderServiceTest {
         Long orderId = ((Number) result.get("orderId")).longValue();
         assertEquals(1, orderRepository.count(), "一笔订单");
         assertEquals(2, orderItemRepository.findByOrderId(orderId).size(), "两条明细");
-        assertEquals(0, new BigDecimal("25.00").compareTo((BigDecimal) result.get("totalAmount")));
+        // L4-4 计价：商品 25.00，首单立减 10.00，未满 100 运费 8.00 → 实付 23.00。
+        assertEquals(0, new BigDecimal("23.00").compareTo((BigDecimal) result.get("totalAmount")));
 
         Product product1 = productRepository.findById(p1).orElseThrow();
         assertEquals(8, product1.getStock());
@@ -133,7 +143,11 @@ class OrderServiceTest {
         assertEquals("SOLD_OUT", product2.getOffShelfReason());
 
         Order order = orderRepository.findById(orderId).orElseThrow();
-        assertEquals(Order.Status.PLACED, order.getStatus());
+        assertEquals(Order.Status.PENDING_PAYMENT, order.getStatus(),
+                "v4：下单后系统自动进入待支付（原 PLACED 断言已退役，见类注释）");
+        assertEquals(0, new BigDecimal("8.00").compareTo(order.getShippingFee()), "运费落库");
+        assertEquals(0, new BigDecimal("10.00").compareTo(order.getDiscountAmount()), "首单立减落库");
+        assertEquals(0, new BigDecimal("23.00").compareTo(order.getTotalAmount()), "实付落库");
         assertNotNull(order.getCreatedAt());
         assertEquals(buyerA, order.getBuyerId());
     }
@@ -204,11 +218,11 @@ class OrderServiceTest {
     /** A-18/A-19：开始发货后买家不可取消；交易完成/已取消拒绝。 */
     @Test
     void 买家取消窗口校验() {
-        long shipping = advanceTo(p1, 1, 3); // PLACED→CONFIRMED→PREPARED→SHIPPING
+        long shipping = advanceTo(p1, 1, 3); // v4：待支付→支付→CONFIRMED→PREPARED→SHIPPING
         BizException e1 = assertThrows(BizException.class, () -> orderService.buyerCancel(TOKEN_A, shipping));
         assertTrue(e1.getMessage().contains("不可取消"));
 
-        long completed = advanceTo(p1, 1, 4);
+        long completed = advanceTo(p1, 1, 4); // v4：继续由客户确认收货进入 COMPLETED
         BizException e2 = assertThrows(BizException.class, () -> orderService.buyerCancel(TOKEN_A, completed));
         assertTrue(e2.getMessage().contains("交易已完成"));
 
@@ -251,41 +265,52 @@ class OrderServiceTest {
 
     // ---------- 推进 A1~A4 ----------
 
-    /** A-10/A-11/A-13：逐级推进至交易完成；终态拒绝；推进不改库存。 */
+    /** A-10/A-11/A-13：v4 逐级推进至交易完成；终态拒绝；推进不改库存。 */
     @Test
     void 推进逐级单向至交易完成() {
         Map<String, Object> placed = orderService.placeOrder(TOKEN_A, items(item(p1, 2)));
         long orderId = ((Number) placed.get("orderId")).longValue();
         int stockBefore = productRepository.findById(p1).orElseThrow().getStock();
 
+        assertEquals("PAID", orderService.pay(TOKEN_A, orderId, "支付宝", false).get("status"));
         assertEquals("CONFIRMED", orderService.advance(TOKEN_S, orderId).get("status"));
         assertEquals("PREPARED", orderService.advance(TOKEN_S, orderId).get("status"));
-        assertEquals("SHIPPING", orderService.advance(TOKEN_S, orderId).get("status"));
-        assertEquals("COMPLETED", orderService.advance(TOKEN_S, orderId).get("status"));
+        assertEquals("SHIPPING", orderService.ship(TOKEN_S, orderId, "顺丰", "SF" + orderId).get("status"));
+        assertEquals("COMPLETED", orderService.confirmReceipt(TOKEN_A, orderId).get("status"));
 
         assertEquals(stockBefore, productRepository.findById(p1).orElseThrow().getStock(), "推进不改库存");
         BizException e = assertThrows(BizException.class, () -> orderService.advance(TOKEN_S, orderId));
-        assertTrue(e.getMessage().contains("交易已完成"));
+        assertTrue(e.getMessage().contains("当前状态不可由商家推进"), "COMPLETED 不可再推进");
+        BizException e2 = assertThrows(BizException.class, () -> orderService.sellerCancel(TOKEN_S, orderId));
+        assertTrue(e2.getMessage().contains("交易已完成"), "COMPLETED 终态不可取消");
     }
 
-    /** A-16/A-25：P2 审计——推进与取消各写一条留痕。 */
+    /** A-16/A-25：P2 审计——v4 下支付、推进、取消各写一条留痕。 */
     @Test
     void 推进与取消写审计日志() {
         Map<String, Object> placed = orderService.placeOrder(TOKEN_A, items(item(p1, 1)));
         long orderId = ((Number) placed.get("orderId")).longValue();
+        orderService.pay(TOKEN_A, orderId, "支付宝", false);
         orderService.advance(TOKEN_S, orderId);
         orderService.buyerCancel(TOKEN_A, orderId);
 
         List<OrderAuditLog> logs = orderAuditLogRepository.findAllByOrderIdOrderByCreatedAtDesc(orderId);
-        assertEquals(2, logs.size());
-        assertEquals(OrderAuditLog.Action.CANCEL, logs.get(0).getAction());
-        assertEquals("BUYER", logs.get(0).getOperatorType());
-        assertEquals("buyerA", logs.get(0).getOperatorName());
-        assertEquals(OrderAuditLog.Action.ADVANCE, logs.get(1).getAction());
-        assertEquals("SELLER", logs.get(1).getOperatorType());
-        assertEquals("admin", logs.get(1).getOperatorName());
-        assertEquals("PLACED", logs.get(1).getFromStatus());
-        assertEquals("CONFIRMED", logs.get(1).getToStatus());
+        assertEquals(3, logs.size(), "支付/推进/取消各一条，旧 2 条口径已退役");
+        OrderAuditLog cancelLog = logs.stream()
+                .filter(log -> log.getAction() == OrderAuditLog.Action.CANCEL)
+                .findFirst().orElseThrow();
+        assertEquals("BUYER", cancelLog.getOperatorType());
+        assertEquals("buyerA", cancelLog.getOperatorName());
+        assertTrue(logs.stream().anyMatch(log -> log.getAction() == OrderAuditLog.Action.ADVANCE
+                && "SELLER".equals(log.getOperatorType())
+                && "admin".equals(log.getOperatorName())
+                && "PAID".equals(log.getFromStatus())
+                && "CONFIRMED".equals(log.getToStatus())), "PAID→CONFIRMED 推进留痕");
+        assertTrue(logs.stream().anyMatch(log -> log.getAction() == OrderAuditLog.Action.ADVANCE
+                && "BUYER".equals(log.getOperatorType())
+                && "buyerA".equals(log.getOperatorName())
+                && "PENDING_PAYMENT".equals(log.getFromStatus())
+                && "PAID".equals(log.getToStatus())), "支付成功留痕");
     }
 
     // ---------- 商家单笔取消 C2 ----------
@@ -293,12 +318,12 @@ class OrderServiceTest {
     /** A-26/A-27：商家比买家多一个可取消态（开始发货仍可取消）；COMPLETED 拒绝。 */
     @Test
     void 商家可取消开始发货订单() {
-        long shipping = advanceTo(p1, 1, 3);
+        long shipping = advanceTo(p1, 1, 3); // v4：支付 + 两次 advance + ship → SHIPPING
         Map<String, Object> cancelled = orderService.sellerCancel(TOKEN_S, shipping);
         assertEquals("CANCELLED", cancelled.get("status"));
         assertEquals(10, productRepository.findById(p1).orElseThrow().getStock(), "按件回补");
 
-        long completed = advanceTo(p1, 1, 4);
+        long completed = advanceTo(p1, 1, 4); // v4：继续 confirmReceipt → COMPLETED
         BizException e = assertThrows(BizException.class, () -> orderService.sellerCancel(TOKEN_S, completed));
         assertTrue(e.getMessage().contains("交易已完成"));
     }
@@ -339,7 +364,8 @@ class OrderServiceTest {
         assertEquals(1, failed.size());
         assertEquals(completed, ((Number) failed.get(0).get("orderId")).longValue());
         assertEquals("COMPLETED", failed.get(0).get("reason"));
-        assertEquals(Order.Status.PLACED, orderRepository.findById(okOrder).orElseThrow().getStatus(), "可取消单也保持不变");
+        assertEquals(Order.Status.PENDING_PAYMENT, orderRepository.findById(okOrder).orElseThrow().getStatus(),
+                "v4：下单即待支付，可取消单也保持不变（原 PLACED 断言已退役）");
         assertEquals(stockBefore, productRepository.findById(p1).orElseThrow().getStock(), "库存不变");
     }
 
@@ -352,7 +378,8 @@ class OrderServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> failed = (List<Map<String, Object>>) result.get("failed");
         assertEquals(2, failed.size());
-        assertEquals(Order.Status.PLACED, orderRepository.findById(orderId).orElseThrow().getStatus());
+        assertEquals(Order.Status.PENDING_PAYMENT, orderRepository.findById(orderId).orElseThrow().getStatus(),
+                "v4：下单即待支付（原 PLACED 断言已退役）");
     }
 
     // ---------- 列表 P5 ----------
@@ -450,8 +477,9 @@ class OrderServiceTest {
     }
 
     /**
-     * 直接落库一笔 PLACED 订单（分页用例专用）。
-     * 避免连续调用 placeOrder 时订单号「毫秒时间戳 + 3 位随机数」偶发碰撞导致唯一键冲突。
+     * 直接落库一笔 PLACED 订单（分页用例专用，不经过下单流程）。
+     * 避免连续调用 placeOrder 时订单号「毫秒时间戳 + 3 位随机数」偶发碰撞导致唯一键冲突；
+     * v4 下单终态为 PENDING_PAYMENT，本夹具保留 PLACED 仅用于分页排序，不代表下单结果。
      */
     private long savePlacedOrder(String orderNo, Long buyerId, Long productId, LocalDateTime createdAt) {
         Order order = new Order();
@@ -476,11 +504,22 @@ class OrderServiceTest {
         return ((Number) result.get("orderId")).longValue();
     }
 
-    /** 造一笔订单并推进 n 步（n=3 → SHIPPING，n=4 → COMPLETED），返回订单号 */
+    /**
+     * 造一笔订单并按 v4 正规路径推进 n 步，返回订单号：
+     * n=1→CONFIRMED，n=2→PREPARED，n=3→SHIPPING，n=4→COMPLETED。
+     * v4 下 advance 仅 PAID→CONFIRMED→PREPARED，故先支付；发货走 ship，完成走 confirmReceipt。
+     */
     private long advanceTo(Long productId, int quantity, int steps) {
         long orderId = placed(TOKEN_A, item(productId, quantity));
-        for (int i = 0; i < steps; i++) {
+        orderService.pay(TOKEN_A, orderId, "支付宝", false);
+        for (int i = 0; i < Math.min(steps, 2); i++) {
             orderService.advance(TOKEN_S, orderId);
+        }
+        if (steps >= 3) {
+            orderService.ship(TOKEN_S, orderId, "顺丰", "SF" + orderId);
+        }
+        if (steps >= 4) {
+            orderService.confirmReceipt(TOKEN_A, orderId);
         }
         return orderId;
     }

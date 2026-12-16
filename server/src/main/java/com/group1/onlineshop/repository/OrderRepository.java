@@ -13,6 +13,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /** 按订单号查（下单返回、取消校验订单号是否存在） */
     Optional<Order> findByOrderNo(String orderNo);
 
+    /** 订单号生成时查重：撞号则由调用方重试一次，唯一约束仍作最终兜底。 */
+    boolean existsByOrderNo(String orderNo);
+
     /** 买家我的订单与历史：按账号、下单时间倒序分页（FR-D4） */
     Page<Order> findAllByBuyerIdOrderByCreatedAtDesc(Long buyerId, Pageable pageable);
 
@@ -30,4 +33,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /** 指定状态的订单（推进、批量取消预校验用） */
     List<Order> findAllByStatus(Order.Status status);
+
+    /**
+     * 累计消费汇总：按买家取指定状态的订单（只读，个性化会员等级判定用）。
+     * 汇总口径（只算 COMPLETED、金额取 totalAmount）在 OrderQueryService 纯函数中统一，仓储只负责取数。
+     */
+    List<Order> findAllByBuyerIdAndStatus(Long buyerId, Order.Status status);
 }

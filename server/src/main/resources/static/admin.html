@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>卖家后台 —— 好物排队购</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=20261216d">
 </head>
 <body>
-<div class="container">
+<div class="container wide">
   <div class="topbar">
     <div>
       <h1>卖家后台</h1>
@@ -41,6 +41,7 @@
     <div class="tabs">
       <button class="active" data-tab="current">当前商品</button>
       <button data-tab="orders">订单管理</button>
+      <button data-tab="aftersales">售后受理</button>
       <button data-tab="categories">类别管理</button>
       <button data-tab="customers">客户</button>
       <button data-tab="history">历史记录</button>
@@ -57,6 +58,11 @@
 
     <div id="tab-orders" style="display:none">
       <div class="card" id="ordersCard"></div>
+    </div>
+
+    <!-- 售后受理（J4-4）：列表与受理/结果录入接口由 D4-2 售后域提供 -->
+    <div id="tab-aftersales" style="display:none">
+      <div class="card" id="aftersalesCard"></div>
     </div>
 
     <div id="tab-categories" style="display:none">
@@ -117,7 +123,85 @@
   </div>
 </div>
 
+<!-- 发货弹窗（A3）：快递公司三选一（顺丰 / 中通 / 圆通）+ 运单号 -->
+<div class="modal-mask" id="shipModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="shipModal">×</button>
+    <h3 id="shipModalTitle">发货</h3>
+    <div class="form">
+      <div>
+        <label>快递公司<span class="req">*</span></label>
+        <select id="shipCarrier"></select>
+      </div>
+      <div>
+        <label>运单号<span class="req">*</span></label>
+        <input type="text" id="shipTrackingNo" maxlength="40" placeholder="如 SF1234567890">
+        <div class="hint">仅「备货完成」订单可发货；发货后订单进入「开始发货」，运单号只能修改一次。</div>
+      </div>
+      <div class="error" id="shipError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="shipSubmitBtn">确认发货</button>
+        <button type="button" class="btn btn-ghost" data-close="shipModal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 物流更新弹窗（L4-3）：四态严格单向只给推进下一态，运单号只能修改一次 -->
+<div class="modal-mask" id="logiModal">
+  <div class="modal" style="max-width:640px">
+    <button class="close-x" data-close="logiModal">×</button>
+    <h3 id="logiModalTitle">物流信息</h3>
+    <div id="logiBody"></div>
+  </div>
+</div>
+
+<!-- 售后处理结果弹窗（FR-A4）：退货 / 退款 / 换货 三选一 + 处理结论必填（≤500 字） -->
+<div class="modal-mask" id="asResultModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="asResultModal">×</button>
+    <h3 id="asResultTitle">录入处理结果</h3>
+    <div class="form">
+      <div>
+        <label>处理结果<span class="req">*</span></label>
+        <select id="asResultType"></select>
+        <div class="hint" id="asResultHint"></div>
+      </div>
+      <div>
+        <label>处理结论<span class="req">*</span></label>
+        <textarea id="asResultText" maxlength="500" placeholder="如：已确认破损，同意退款"></textarea>
+        <div class="hint"><span id="asResultCount">0</span> / 500 字</div>
+      </div>
+      <div class="error" id="asResultError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="asResultSubmitBtn">提交处理结果</button>
+        <button type="button" class="btn btn-ghost" data-close="asResultModal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 售后驳回弹窗：驳回原因必填，买家可见 -->
+<div class="modal-mask" id="asRejectModal">
+  <div class="modal" style="max-width:460px">
+    <button class="close-x" data-close="asRejectModal">×</button>
+    <h3 id="asRejectTitle">驳回售后申请</h3>
+    <div class="form">
+      <div>
+        <label>驳回原因<span class="req">*</span></label>
+        <textarea id="asRejectText" maxlength="500" placeholder="请填写驳回原因（不超过 500 字），驳回后买家可重新提交一次"></textarea>
+      </div>
+      <div class="error" id="asRejectError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-danger" id="asRejectSubmitBtn">确认驳回</button>
+        <button type="button" class="btn btn-ghost" data-close="asRejectModal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
-<script src="/admin.js"></script>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/admin.js?v=20261216d"></script>
 </body>
 </html>

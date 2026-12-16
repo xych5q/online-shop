@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>售后 —— 好物排队购</title>
+<link rel="stylesheet" href="/style.css?v=20261216d">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 售后服务与进度查询</div>
+    </div>
+    <div class="topbar-links">
+      <div class="sub" id="memberLine"></div>
+      <a href="/orders.html">我的订单</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <a href="/orders.html" class="back-link">‹ 返回我的订单</a>
+    <h2>售后服务</h2>
+    <div class="tabs" style="margin-top:6px">
+      <button class="active" data-tab="apply">申请售后</button>
+      <button data-tab="history">售后历史</button>
+    </div>
+
+    <!-- ============ 申请售后 ============ -->
+    <div id="tab-apply">
+      <div class="hint" id="windowHint" style="margin-bottom:10px"></div>
+      <div id="itemList"><div class="empty">加载中…</div></div>
+    </div>
+
+    <!-- ============ 售后历史 ============ -->
+    <div id="tab-history" style="display:none">
+      <div id="historyList"><div class="empty">加载中…</div></div>
+    </div>
+  </div>
+
+  <!-- 申请表单：选中订单项后才出现 -->
+  <div class="card" id="formCard" style="display:none">
+    <h2>填写售后申请</h2>
+    <div class="form">
+      <div>
+        <label>订单项编号</label>
+        <input type="text" id="fItemNo" readonly>
+        <div class="hint">只读带入，由所选订单项决定，客户不可修改。</div>
+      </div>
+      <div>
+        <label>标题<span class="req">*</span></label>
+        <input type="text" id="fTitle" maxlength="30" placeholder="一句话说明问题，如「餐垫边缘抽丝」">
+        <div class="hint"><span id="titleCount">0</span> / 30 字</div>
+      </div>
+      <div>
+        <label>问题描述<span class="req">*</span></label>
+        <textarea id="fDesc" maxlength="200" placeholder="问题现象、发生时间、希望怎么处理"></textarea>
+        <div class="hint"><span id="descCount">0</span> / 200 字</div>
+      </div>
+      <div>
+        <label>凭证图片</label>
+        <input type="file" id="fImages" accept="image/jpeg,image/png" multiple>
+        <div class="hint">选填，最多 3 张，单张不超过 2MB；仅支持 JPG / PNG（与后端校验一致）。本页做张数、大小与类型校验和本地预览，当前提交凭证文件名。</div>
+        <div class="img-thumbs" id="imgThumbs"></div>
+      </div>
+      <div class="as-type-note">处理结果（退货 / 退款 / 换货）由商家受理时判定，客户不选类型。</div>
+      <div class="error" id="formError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="submitBtn">提交售后申请</button>
+        <button type="button" class="btn btn-ghost" id="resetBtn">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/mock-data.js?v=20261216d"></script>
+<script src="/common.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/aftersale.js?v=20261216d"></script>
+</body>
+</html>

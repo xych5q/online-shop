@@ -31,14 +31,19 @@ public class OrderController {
 
     private final OrderService orderService;
 
-    /** 下单：入参 {items:[{productId,quantity}]}（购物车勾选条目）；任一商品不足整单拦截 400。 */
+    /**
+     * 下单：入参 {items:[{productId,quantity}], addressId?}（购物车勾选条目 + 收货地址）；
+     * 任一商品不足整单拦截 400；addressId 缺省时按迭代 3 口径下单（D4-3）。
+     */
     @PostMapping("/api/orders")
     public Map<String, Object> place(HttpServletRequest request,
                                      @RequestBody(required = false) Map<String, Object> body) {
         Object raw = body == null ? null : body.get("items");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = raw instanceof List<?> list ? (List<Map<String, Object>>) list : null;
-        return orderService.placeOrder(token(request), items);
+        Object addressId = body == null ? null : body.get("addressId");
+        Long address = addressId == null ? null : Long.valueOf(String.valueOf(addressId));
+        return orderService.placeOrder(token(request), items, address);
     }
 
     /** 我的订单/历史：?page=1 起，每页 10 条倒序。 */
@@ -48,10 +53,29 @@ public class OrderController {
         return orderService.myOrders(token(request), page);
     }
 
-    /** 买家取消：仅 PLACED/CONFIRMED/PREPARED 可取消；开始发货后 400。 */
+    /** 买家取消：状态机 v4 前五态可取消；SHIPPING 起 400，已支付原路退款。 */
     @PostMapping("/api/orders/{id}/cancel")
     public Map<String, Object> cancel(HttpServletRequest request, @PathVariable long id) {
         return orderService.buyerCancel(token(request), id);
+    }
+
+    /**
+     * 发起模拟支付：请求 {channel:"ALIPAY", simulateFailure:false}。
+     * channel 可取 BANK_CARD / ALIPAY / WECHAT；simulateFailure 仅用于演示失败分支。
+     */
+    @PostMapping("/api/orders/{id}/pay")
+    public Map<String, Object> pay(HttpServletRequest request, @PathVariable long id,
+                                   @RequestBody(required = false) Map<String, Object> body) {
+        Object channel = body == null ? null : body.get("channel");
+        Object simulate = body == null ? null : body.get("simulateFailure");
+        boolean fail = simulate instanceof Boolean b && b;
+        return orderService.pay(token(request), id, channel == null ? null : channel.toString(), fail);
+    }
+
+    /** 客户确认收货：仅 SHIPPING 可调用，不要求物流已签收。 */
+    @PostMapping("/api/orders/{id}/confirm-receipt")
+    public Map<String, Object> confirmReceipt(HttpServletRequest request, @PathVariable long id) {
+        return orderService.confirmReceipt(token(request), id);
     }
 
     private String token(HttpServletRequest request) {

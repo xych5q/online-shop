@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>收货地址 —— 好物排队购</title>
+<link rel="stylesheet" href="/style.css?v=20261216d">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 收货地址管理</div>
+    </div>
+    <div class="topbar-links">
+      <span id="topbarUser" class="topbar-user"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <a href="/orders.html" class="back-link">‹ 返回我的订单</a>
+    <h2>我的收货地址</h2>
+    <div class="hint" id="addrHint">最多保存 10 个地址。默认地址不能直接删除，删除前须先把其他地址设为默认；最后一个地址不能删除。</div>
+    <div id="addrList"><div class="empty">加载中…</div></div>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="addBtn">新增收货地址</button>
+    </div>
+  </div>
+
+  <!-- 新增 / 编辑表单（字段与 D4-3 AddressBook 一致：收件人/电话/省/市/详细地址必填，标签选填） -->
+  <div class="card" id="formCard" style="display:none">
+    <h2 id="formTitle">新增收货地址</h2>
+    <div class="form">
+      <div>
+        <label>收件人<span class="req">*</span></label>
+        <input type="text" id="fName" maxlength="20" placeholder="收货人姓名，不超过 20 字">
+      </div>
+      <div>
+        <label>联系电话<span class="req">*</span></label>
+        <input type="text" id="fPhone" maxlength="11" inputmode="numeric" placeholder="11 位手机号">
+      </div>
+      <div class="addr-row">
+        <div>
+          <label>省<span class="req">*</span></label>
+          <input type="text" id="fProvince" maxlength="20" placeholder="如 浙江省，不超过 20 字">
+        </div>
+        <div>
+          <label>市<span class="req">*</span></label>
+          <input type="text" id="fCity" maxlength="20" placeholder="如 杭州市，不超过 20 字">
+        </div>
+      </div>
+      <div>
+        <label>详细地址<span class="req">*</span></label>
+        <textarea id="fDetail" maxlength="100" placeholder="区/县、街道、门牌号，如 西湖区文三路 90 号 3 幢 502（不超过 100 字）"></textarea>
+        <div class="hint">区/县写在详细地址里（地址簿只有省、市、详细地址三级，共 100 字上限）。</div>
+      </div>
+      <div>
+        <label>标签</label>
+        <input type="text" id="fTag" maxlength="10" placeholder="选填，如 家 / 公司 / 学校（不超过 10 字）">
+      </div>
+      <div class="error" id="formError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="saveBtn">保存地址</button>
+        <button type="button" class="btn btn-ghost" id="cancelBtn">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/mock-data.js?v=20261216d"></script>
+<script src="/common.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/address.js?v=20261216d"></script>
+</body>
+</html>

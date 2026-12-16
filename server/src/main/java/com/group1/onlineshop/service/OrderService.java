@@ -1,5 +1,16 @@
 package com.group1.onlineshop.service;
 
+import com.group1.onlineshop.domain.port.OrderEventPort;
+import com.group1.onlineshop.domain.port.PaymentPort;
+import com.group1.onlineshop.domain.service.OrderPricingService;
+import com.group1.onlineshop.domain.service.PricingBreakdown;
+import com.group1.onlineshop.domain.valueobject.Address;
+import com.group1.onlineshop.domain.valueobject.Carrier;
+import com.group1.onlineshop.domain.valueobject.MemberLevel;
+import com.group1.onlineshop.domain.valueobject.Money;
+import com.group1.onlineshop.domain.valueobject.PaymentMethod;
+import com.group1.onlineshop.domain.valueobject.PaymentRecord;
+import com.group1.onlineshop.domain.valueobject.TrackingNo;
 import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.CartItem;
 import com.group1.onlineshop.entity.Order;
@@ -15,10 +26,13 @@ import com.group1.onlineshop.repository.OrderItemRepository;
 import com.group1.onlineshop.repository.OrderRepository;
 import com.group1.onlineshop.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -26,9 +40,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -46,28 +62,40 @@ import java.util.stream.Collectors;
  * 本服务<b>不在事务方法内 catch 后吞掉</b>，否则整单不回滚；需要失败清单的批量取消，
  * 预校验失败直接返回结果对象（无写入），执行阶段异常照抛回滚。
  *
- * <p>状态取值见 {@link Order.Status}（与 develop 的 Order.java C3-1 一致）；
- * 取消窗口：买家 = 前 3 态、商家 = 前 4 态（含开始发货，批量裁定口径 #2）；
- * 批量取消仅商家侧、单接口单事务、全部可取消才执行（G5）；已取消留历史置灰（G4）。
+ * <p><b>迭代 4 · D4-3 地址快照（董嘉润 #59）</b>：下单提供三参入口
+ * {@code placeOrder(token, items, addressId)}，旧两参重载委托之并传 null（前端不传也能下单）。
+ * {@code addressId} 非空时经 {@link AddressBookService#requireSnapshot} 把地址五字段抄进
+ * {@code order.receiver_*}，之后改地址或删地址不影响已下单；越权地址按 404 拦截。
+ *
+ * <p><b>迭代 4（W4-2/W4-3/W4-4）</b>：状态机 v4 共 7 业务态加已取消终态；
+ * 客户取消窗口为前五态（含已支付，原路退款），商家取消窗口为交易完成前全部状态（含 SHIPPING）。
+ * 新增支付、确认收货、发货与超时取消均经 Order 聚合的业务方法流转，非法流转由聚合抛领域异常。
+ * 领域事件在状态变更处写入聚合，事务提交后 pull 并经 {@link OrderEventPort} 出站，不依赖 Spring Event。
+ * 下单方法体内计价明细 → 地址快照 → 状态推进（markPlaced/awaitPayment）三步按序共存；
+ * L4-4 计价已接入：OrderPricingService 计算运费/折扣/实付，会员等级取 W4-4 实时累计消费，
+ * 首单由历史订单数判定；Buyer 无生日字段，生日月传 null（不触发生日礼遇，也未改 Buyer 骨架）。
  */
 @Service
 @RequiredArgsConstructor
 public class OrderService {
 
-    /** 状态推进链：严格单向逐级，不可跳级不可回退（B.1.1-6） */
-    private static final List<Order.Status> ADVANCE_CHAIN = List.of(
-            Order.Status.PLACED, Order.Status.CONFIRMED, Order.Status.PREPARED,
-            Order.Status.SHIPPING, Order.Status.COMPLETED);
+    /** 状态机 v4 全链：严格单向，不回退（W4-1 / SRS §4.2） */
+    private static final List<Order.Status> STATUS_CHAIN = List.of(
+            Order.Status.PLACED, Order.Status.PENDING_PAYMENT, Order.Status.PAID,
+            Order.Status.CONFIRMED, Order.Status.PREPARED, Order.Status.SHIPPING,
+            Order.Status.COMPLETED);
 
-    /** 买家可取消窗口：前三个状态（B.1.2-2） */
-    private static final List<Order.Status> BUYER_CANCELLABLE =
-            ADVANCE_CHAIN.subList(0, 3);
+    /** 客户取消窗口：前五态（PLACED ~ PREPARED） */
+    private static final List<Order.Status> BUYER_CANCELLABLE = STATUS_CHAIN.subList(0, 5);
 
-    /** 商家可取消窗口：交易完成前的全部状态，含开始发货（批量裁定口径 #2） */
-    private static final List<Order.Status> SELLER_CANCELLABLE =
-            ADVANCE_CHAIN.subList(0, 4);
+    /** 商家取消窗口：交易完成前全部状态，含 SHIPPING */
+    private static final List<Order.Status> SELLER_CANCELLABLE = STATUS_CHAIN.subList(0, 6);
 
-    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** 订单号时间戳精确到毫秒；配合 4 位随机与进程内递增序号，避免同秒批量下单撞号。 */
+    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+
+    /** 进程内单调递增序号，与毫秒时间戳组合后同一毫秒内也不会重复。 */
+    private static final AtomicLong ORDER_NO_SEQ = new AtomicLong();
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -78,8 +106,28 @@ public class OrderService {
     private final BuyerService buyerService;
     private final SellerService sellerService;
     private final ProductService productService;
+    private final PaymentPort paymentPort;
+    private final OrderEventPort orderEventPort;
+    private final OrderPricingService orderPricingService;
+    private final OrderQueryService orderQueryService;
+
+    /** 待支付超时默认值，可由 application.properties / 启动参数覆盖。 */
+    @Value("${order.payment-timeout-hours:24}")
+    private long paymentTimeoutHours;
+
+    private final AddressBookService addressBookService;
 
     // ---------------------------------------------------------------- 下单 O0
+
+    /**
+     * 从购物车勾选多件提交下单（O0 转移，US-26）——不带收货地址的旧入口。
+     *
+     * @see #placeOrder(String, List, Long) 迭代 4 · D4-3 起有了地址簿，前端可带 addressId
+     */
+    @Transactional
+    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items) {
+        return placeOrder(token, items, null);
+    }
 
     /**
      * 从购物车勾选多件提交下单（O0 转移，US-26）。
@@ -88,9 +136,14 @@ public class OrderService {
      * 整单回滚，G16）→ 生成一笔订单 + 多条明细（FR-D7/B.2.3-1）→ 已勾选条目移出购物车、
      * 未勾选保留（G13/B.2.3-6）。扣至 0 的商品由 deductStock 内部自动下架（FR-C4）。
      * 加购阶段不校验库存、不预占、无快照——校验只发生在本方法（B.2.2-4/5）。
+     *
+     * <p><b>迭代 4 · D4-3 地址快照（FR-L2 / C.2.3）</b>：{@code addressId} 非空时把该地址的
+     * 五个字段抄进 {@code order.receiver_*}，之后改地址或删地址都不影响已下单；
+     * 为空时保持迭代 3 口径（{@code location} 记买家注册时的默认交易地点，快照列留空），
+     * 前端不传也能下单。越权地址（不属于本人）按 404「地址不存在」拦截。
      */
     @Transactional
-    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items) {
+    public Map<String, Object> placeOrder(String token, List<Map<String, Object>> items, Long addressId) {
         Buyer buyer = buyerService.requireAuth(token);
         if (items == null || items.isEmpty()) {
             throw new BizException("下单明细不能为空");
@@ -129,14 +182,36 @@ public class OrderService {
             productService.deductStock(entry.getKey(), entry.getValue());
         }
 
-        // 生成一笔订单 + 多条明细（整单一套状态）
+        // L4-4 计价：商品金额 → 会员等级（W4-4 实时累计消费）→ 首单判定；Buyer 无生日字段故传 null。
+        // 实付口径 SRS §4.4：payable = 商品金额 − 优惠 + 运费，运费不参与折扣。
+        Money goodsAmount = new Money(totalAmount);
+        MemberLevel memberLevel = MemberLevel.fromTotalSpent(
+                orderQueryService.sumCompletedSpent(buyer.getId()));
+        boolean firstOrder = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(buyer.getId()).isEmpty();
+        PricingBreakdown pricing = orderPricingService.price(goodsAmount, memberLevel, null, firstOrder);
+
+        // 生成一笔订单 + 多条明细（整单一套状态），三个金额字段都按计价结果落库。
         Order order = new Order();
         order.setOrderNo(nextOrderNo());
         order.setBuyerId(buyer.getId());
         order.setLocation(buyer.getDefaultLocation());
-        order.setTotalAmount(totalAmount);
-        order.setStatus(Order.Status.PLACED);
+        // 迭代 4 · D4-3：有 addressId 就把地址簿内容快照进订单（FR-L2，整单共用一个地址）
+        Address snapshot = addressBookService.requireSnapshot(buyer, addressId);
+        if (snapshot != null) {
+            order.setReceiverName(snapshot.receiver());
+            order.setReceiverPhone(snapshot.phone());
+            order.setReceiverProvince(snapshot.province());
+            order.setReceiverCity(snapshot.city());
+            order.setReceiverDetail(snapshot.detail());
+        }
+        order.setTotalAmount(pricing.payable().amount());
+        order.setShippingFee(pricing.shippingFee().amount());
+        order.setDiscountAmount(pricing.totalDiscount().amount());
         orderRepository.save(order);
+        order.markPlaced();
+        order.awaitPayment();
+        orderRepository.save(order);
+        publishAfterCommit(order.pullEvents());
 
         for (Map.Entry<Long, Integer> entry : merged.entrySet()) {
             OrderItem item = new OrderItem();
@@ -157,7 +232,43 @@ public class OrderService {
                 "orderId", order.getId(),
                 "orderNo", order.getOrderNo(),
                 "status", order.getStatus().name(),
-                "totalAmount", totalAmount);
+                "totalAmount", pricing.payable().amount());
+    }
+
+    // ---------------------------------------------------------------- P1 支付
+
+    /**
+     * 客户发起模拟支付（W4-2/W4-4）。支付前可换渠道；失败停留待支付、可重试；
+     * 成功自动转 PAID、渠道固定、不重复扣库存，并写渠道/流水号/时间/金额（无卡号）。
+     */
+    @Transactional
+    public Map<String, Object> pay(String token, long orderId, String channel, boolean simulateFailure) {
+        Buyer buyer = buyerService.requireAuth(token);
+        Order order = requireOrder(orderId);
+        requireBuyerOwner(order, buyer.getId());
+
+        PaymentMethod method;
+        try {
+            method = PaymentMethod.fromLabel(channel);
+        } catch (RuntimeException e) {
+            throw new BizException(e.getMessage());
+        }
+        Money amount = new Money(order.getTotalAmount());
+        PaymentPort.PaymentResult result = paymentPort.pay(amount, method, simulateFailure);
+        if (!result.success()) {
+            return Map.of("ok", false, "error", "PAYMENT_FAILED",
+                    "reason", result.failureReason(), "status", order.getStatus().name());
+        }
+
+        PaymentRecord record = new PaymentRecord(method, result.serialNo(), result.paidAt(), amount);
+        Order.Status from = order.getStatus();
+        order.pay(method, record);
+        orderRepository.save(order);
+        audit(order, OrderAuditLog.Action.ADVANCE, from, order.getStatus(), "BUYER", buyer.getUsername());
+        publishAfterCommit(order.pullEvents());
+        return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name(),
+                "payment", Map.of("channel", method.name(), "serialNo", record.serialNo(),
+                        "paidAt", record.paidAt().toString(), "amount", amount.amount()));
     }
 
     // ---------------------------------------------------------------- 买家侧查询
@@ -169,7 +280,11 @@ public class OrderService {
         int cur = clampPage(page, total);
         Page<Order> result = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(
                 buyer.getId(), PageRequest.of(cur - 1, 10));
-        return pagePayload(result.getContent(), result.getTotalElements(), cur);
+        Map<String, Object> payload = pagePayload(result.getContent(), result.getTotalElements(), cur);
+        MemberLevel level = MemberLevel.fromTotalSpent(
+                orderQueryService.sumCompletedSpent(buyer.getId()));
+        payload.put("memberLevel", level.level().name());
+        return payload;
     }
 
     // ---------------------------------------------------------------- 买家取消 C1
@@ -185,7 +300,25 @@ public class OrderService {
         if (!BUYER_CANCELLABLE.contains(order.getStatus())) {
             throw new BizException(cancelRejectMessage(order));
         }
-        cancelOrder(order, buyer.getUsername(), "BUYER");
+        cancelOrder(order, buyer.getUsername(), "BUYER", false, false);
+        return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name());
+    }
+
+    // ---------------------------------------------------------------- R1 客户确认收货
+
+    /**
+     * 客户确认收货（W4-4）：仅 SHIPPING 且本人订单可调用，不要求物流已签收；
+     * 商家不标记交易完成，终态不再推进、不可取消、不动库存。
+     */
+    @Transactional
+    public Map<String, Object> confirmReceipt(String token, long orderId) {
+        Buyer buyer = buyerService.requireAuth(token);
+        Order order = requireOrder(orderId);
+        requireBuyerOwner(order, buyer.getId());
+        Order.Status from = order.getStatus();
+        order.confirmReceipt(buyer.getId());
+        orderRepository.save(order);
+        audit(order, OrderAuditLog.Action.ADVANCE, from, order.getStatus(), "BUYER", buyer.getUsername());
         return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name());
     }
 
@@ -210,26 +343,56 @@ public class OrderService {
     }
 
     /**
-     * 商家推进（A1~A4）：单向逐级、不可跳级不可回退（B.1.1-6）、全手动（B.1.1-7）；
-     * 推进不改库存（前提 1）；写 P2 审计（订单状态推进）。
+     * 商家推进（A1/A2）：PAID→CONFIRMED→PREPARED；不再推进到 SHIPPING/COMPLETED。
+     * A3 走 {@link #ship(String, long, String, String)}，R1 由客户确认收货。
+     * 单向逐级、不可跳级回退；推进不改库存；写 P2 审计。
      */
     @Transactional
     public Map<String, Object> advance(String token, long orderId) {
         Seller seller = sellerService.requireAuth(token);
         Order order = requireOrder(orderId);
-        int index = ADVANCE_CHAIN.indexOf(order.getStatus());
-        if (index < 0) {
-            throw new BizException("已取消订单不可推进");
-        }
-        if (index >= ADVANCE_CHAIN.size() - 1) {
-            throw new BizException("交易已完成，无可推进状态");
-        }
+        Order.Status next = switch (order.getStatus()) {
+            case PAID -> Order.Status.CONFIRMED;
+            case CONFIRMED -> Order.Status.PREPARED;
+            case PREPARED -> throw new BizException("备货完成请调用发货接口录入快递与运单号");
+            case SHIPPING -> throw new BizException("开始发货后请等待客户确认收货");
+            default -> throw new BizException("当前状态不可由商家推进：" + order.getStatus());
+        };
         Order.Status from = order.getStatus();
-        Order.Status next = ADVANCE_CHAIN.get(index + 1);
-        order.setStatus(next);
+        order.advanceTo(next);
         orderRepository.save(order);
         audit(order, OrderAuditLog.Action.ADVANCE, from, next, "SELLER", seller.getUsername());
+        publishAfterCommit(order.pullEvents());
         return Map.of("ok", true, "orderId", order.getId(), "status", next.name());
+    }
+
+    /**
+     * A3 发货（W4-4）：商家选快递公司并录运单号，Order 聚合发 OrderShippedEvent；
+     * 事务提交后经事件端口交配送独立事务处理，不在本事务内改 Shipment 聚合。
+     */
+    @Transactional
+    public Map<String, Object> ship(String token, long orderId, String carrier, String trackingNo) {
+        Seller seller = sellerService.requireAuth(token);
+        Order order = requireOrder(orderId);
+        Carrier parsedCarrier;
+        try {
+            parsedCarrier = Carrier.fromLabel(carrier);
+        } catch (RuntimeException e) {
+            throw new BizException(e.getMessage());
+        }
+        TrackingNo parsedTrackingNo;
+        try {
+            parsedTrackingNo = new TrackingNo(trackingNo);
+        } catch (RuntimeException e) {
+            throw new BizException(e.getMessage());
+        }
+        Order.Status from = order.getStatus();
+        order.ship(parsedCarrier, parsedTrackingNo);
+        orderRepository.save(order);
+        audit(order, OrderAuditLog.Action.ADVANCE, from, order.getStatus(), "SELLER", seller.getUsername());
+        publishAfterCommit(order.pullEvents());
+        return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name(),
+                "event", "OrderShippedEvent", "carrier", parsedCarrier.name(), "trackingNo", parsedTrackingNo.value());
     }
 
     /**
@@ -243,7 +406,7 @@ public class OrderService {
         if (!SELLER_CANCELLABLE.contains(order.getStatus())) {
             throw new BizException(cancelRejectMessage(order));
         }
-        cancelOrder(order, seller.getUsername(), "SELLER");
+        cancelOrder(order, seller.getUsername(), "SELLER", true, false);
         return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name());
     }
 
@@ -300,7 +463,7 @@ public class OrderService {
         // 全部可取消：同一事务逐单取消 + 回补 + 统一判断恢复
         List<Long> cancelled = new ArrayList<>();
         for (Order order : cancellable) {
-            cancelOrder(order, seller.getUsername(), "SELLER");
+            cancelOrder(order, seller.getUsername(), "SELLER", true, false);
             cancelled.add(order.getId());
         }
         return Map.of("ok", true, "cancelled", cancelled);
@@ -309,12 +472,46 @@ public class OrderService {
     // ---------------------------------------------------------------- 私有：取消与留痕共用
 
     /**
-     * 取消共用段（调用方已在事务内）：整单置 CANCELLED → 按 productId 升序逐件回补 →
-     * 涉及商品去重（TreeMap keySet 天然去重且升序）逐个 refresh → 写 P2 审计（订单取消）。
+     * 待支付超时自动取消（W4-3）：默认 24h 可配置，仅 PENDING_PAYMENT；
+     * 取消、按件回补与售罄自动下架恢复由 cancelOrder 共用段完成，未支付故无退款。
      */
-    private void cancelOrder(Order order, String operatorName, String operatorType) {
+    @Transactional
+    public int cancelTimedOutPayments() {
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(paymentTimeoutHours);
+        List<Order> expired = orderRepository.findAllByStatus(Order.Status.PENDING_PAYMENT).stream()
+                .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().isBefore(cutoff))
+                .toList();
+        for (Order order : expired) {
+            cancelOrder(order, "SYSTEM", "SYSTEM", false, true);
+        }
+        return expired.size();
+    }
+
+    /**
+     * 取消共用段（调用方已在事务内）：已支付单先原路退款 → 聚合业务方法置 CANCELLED →
+     * 按 productId 升序逐件回补 → 涉及商品去重后逐个 refresh（只恢复售罄自动下架）→
+     * 写 P2 审计 → 事务提交后出站领域事件。
+     */
+    private void cancelOrder(Order order, String operatorName, String operatorType,
+                             boolean bySeller, boolean timeout) {
         Order.Status from = order.getStatus();
-        order.setStatus(Order.Status.CANCELLED);
+        String refundSerialNo = null;
+        if (order.isPaidState()) {
+            PaymentPort.RefundResult refund = paymentPort.refund(
+                    currentPaymentRecord(order), new Money(order.getTotalAmount()));
+            if (!refund.success()) {
+                throw new BizException("原路退款失败：" + refund.failureReason());
+            }
+            refundSerialNo = refund.serialNo();
+        }
+
+        if (timeout) {
+            order.cancelOnPaymentTimeout();
+        } else if (bySeller) {
+            order.cancelBySeller(refundSerialNo);
+        } else {
+            order.cancelByCustomer(refundSerialNo);
+        }
         orderRepository.save(order);
 
         TreeMap<Long, Integer> restore = new TreeMap<>();
@@ -329,6 +526,43 @@ public class OrderService {
         }
 
         audit(order, OrderAuditLog.Action.CANCEL, from, Order.Status.CANCELLED, operatorType, operatorName);
+        publishAfterCommit(order.pullEvents());
+    }
+
+    /** 由订单上已落的支付字段重建支付记录，只含渠道/流水号/时间/金额，无卡号。 */
+    private PaymentRecord currentPaymentRecord(Order order) {
+        if (order.getPaymentMethod() == null || order.getPaymentSerialNo() == null || order.getPaidAt() == null) {
+            throw new BizException("支付记录缺失，无法原路退款");
+        }
+        try {
+            return new PaymentRecord(PaymentMethod.valueOf(order.getPaymentMethod()),
+                    order.getPaymentSerialNo(), order.getPaidAt(), new Money(order.getTotalAmount()));
+        } catch (IllegalArgumentException e) {
+            throw new BizException("支付渠道值非法：" + order.getPaymentMethod());
+        }
+    }
+
+    private void requireBuyerOwner(Order order, Long buyerId) {
+        if (!order.getBuyerId().equals(buyerId)) {
+            throw new BizException("无权操作该订单", 403);
+        }
+    }
+
+    /** 事务提交后 pull 出的事件经端口出站；不依赖 Spring Event。 */
+    private void publishAfterCommit(List<Object> events) {
+        if (events.isEmpty()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    events.forEach(orderEventPort::publish);
+                }
+            });
+        } else {
+            events.forEach(orderEventPort::publish);
+        }
     }
 
     private Order requireOrder(long orderId) {
@@ -359,13 +593,29 @@ public class OrderService {
         orderAuditLogRepository.save(log);
     }
 
-    /** 订单号：ORD + 时间戳 + 3 位随机（订单表唯一约束兜底，冲突概率可忽略） */
+    /**
+     * 订单号：ORD + 毫秒时间戳 + 4 位随机 + 6 位进程内递增序号。
+     * 生成后先查重一次，命中则重新生成一次；最终仍由 orders.order_no 唯一约束兜底。
+     */
     private String nextOrderNo() {
-        return "ORD" + LocalDateTime.now().format(ORDER_NO_FMT)
-                + ThreadLocalRandom.current().nextInt(100, 1000);
+        String candidate = rawOrderNo();
+        if (orderRepository.existsByOrderNo(candidate)) {
+            candidate = rawOrderNo();
+        }
+        return candidate;
     }
 
-    /** 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5） */
+    private String rawOrderNo() {
+        long seq = ORDER_NO_SEQ.updateAndGet(v -> v >= 999_999L ? 1L : v + 1L);
+        return "ORD" + LocalDateTime.now().format(ORDER_NO_FMT)
+                + String.format(Locale.ROOT, "%04d", ThreadLocalRandom.current().nextInt(0, 10_000))
+                + String.format(Locale.ROOT, "%06d", seq);
+    }
+
+    /**
+     * 列表出参组装：订单 + 明细（名称/单价读商品当前值，FR-C11 不冗余）+ 下单客户（FR-S5）
+     * + 售后联调字段（orderItemId / completedAt / memberLevel，见接口设计 v4 §2.6）。
+     */
     private Map<String, Object> pagePayload(List<Order> orders, long total, int page) {
         List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
         List<Long> buyerIds = orders.stream().map(Order::getBuyerId).distinct().collect(Collectors.toList());
@@ -378,12 +628,20 @@ public class OrderService {
         Map<Long, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
 
+        // 售后期 14/30 天由会员等级决定；按每笔订单的下单客户实时汇总，不回写 Buyer。
+        Map<Long, String> memberLevelByBuyer = new LinkedHashMap<>();
+        for (Long buyerId : buyerIds) {
+            memberLevelByBuyer.put(buyerId, MemberLevel.fromTotalSpent(
+                    orderQueryService.sumCompletedSpent(buyerId)).level().name());
+        }
+
         List<Map<String, Object>> items = orders.stream().map(order -> {
             List<Map<String, Object>> detail = itemsByOrder
                     .getOrDefault(order.getId(), List.of()).stream()
                     .map(oi -> {
                         Product product = products.get(oi.getProductId());
                         return Map.<String, Object>of(
+                                "orderItemId", oi.getId(),
                                 "productId", oi.getProductId(),
                                 "productName", product == null ? "" : product.getName(),
                                 "unitPrice", product == null ? BigDecimal.ZERO : product.getPrice(),
@@ -398,7 +656,11 @@ public class OrderService {
             row.put("buyerUsername", buyer == null ? "" : buyer.getUsername());
             row.put("status", order.getStatus().name());
             row.put("totalAmount", order.getTotalAmount());
+            row.put("shippingFee", order.getShippingFee());
+            row.put("discountAmount", order.getDiscountAmount());
+            row.put("memberLevel", memberLevelByBuyer.get(order.getBuyerId()));
             row.put("createdAt", order.getCreatedAt().toString());
+            row.put("completedAt", completedAt(order));
             row.put("items", detail);
             return row;
         }).collect(Collectors.toList());
@@ -411,6 +673,21 @@ public class OrderService {
         payload.put("total", total);
         payload.put("items", items);
         return payload;
+    }
+
+    /**
+     * 交易完成时间：P1 口径订单表只有 createdAt，完成时间从订单审计日志取
+     * 最近一次 toStatus=COMPLETED 的记录；历史订单无审计日志时退化用订单创建时间。
+     */
+    private String completedAt(Order order) {
+        if (order.getStatus() != Order.Status.COMPLETED) {
+            return null;
+        }
+        return orderAuditLogRepository.findAllByOrderIdOrderByCreatedAtDesc(order.getId()).stream()
+                .filter(log -> "COMPLETED".equals(log.getToStatus()))
+                .map(log -> log.getCreatedAt().toString())
+                .findFirst()
+                .orElse(order.getCreatedAt().toString());
     }
 
     /** 页码从 1 起、越界取末页（SRS §5 分页口径） */

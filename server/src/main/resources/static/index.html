@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>好物排队购 —— 买家页</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=20261216d">
 </head>
 <body>
 <div class="container">
@@ -22,6 +22,9 @@
     </div>
   </div>
 
+  <!-- 买家会员条：已登录时由 buyer.js 按 /api/orders/my 的 memberLevel 渲染（未登录隐藏） -->
+  <div class="member-bar" id="homeMemberBar" hidden></div>
+
   <!-- 类别筛选（US-16 线框图）：全部 / 一级类别 ▾（点开列二级，可叠加关键词） -->
   <div class="cat-row">
     <div class="cat-tabs" id="catTabs"></div>
@@ -36,7 +39,8 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/auth.js"></script>
-<script src="/buyer.js"></script>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/buyer.js?v=20261216d"></script>
 </body>
 </html>

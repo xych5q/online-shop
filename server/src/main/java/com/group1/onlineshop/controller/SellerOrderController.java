@@ -47,7 +47,21 @@ public class SellerOrderController {
         return orderService.advance(token(request), id);
     }
 
-    /** 商家单笔取消：前四态可取消（含开始发货）；COMPLETED/CANCELLED 拒绝。 */
+    /**
+     * A3 发货：请求 {carrier:"SF", trackingNo:"SF123"}；
+     * 聚合发 OrderShippedEvent，事务提交后交配送独立事务处理。
+     */
+    @PostMapping("/api/seller/orders/{id}/ship")
+    public Map<String, Object> ship(HttpServletRequest request, @PathVariable long id,
+                                    @RequestBody(required = false) Map<String, Object> body) {
+        Object carrier = body == null ? null : body.get("carrier");
+        Object trackingNo = body == null ? null : body.get("trackingNo");
+        return orderService.ship(token(request), id,
+                carrier == null ? null : carrier.toString(),
+                trackingNo == null ? null : trackingNo.toString());
+    }
+
+    /** 商家单笔取消：交易完成前均可（含开始发货）；COMPLETED/CANCELLED 拒绝。 */
     @PostMapping("/api/seller/orders/{id}/cancel")
     public Map<String, Object> cancel(HttpServletRequest request, @PathVariable long id) {
         return orderService.sellerCancel(token(request), id);

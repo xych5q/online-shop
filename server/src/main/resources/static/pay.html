@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>支付 —— 好物排队购</title>
+<link rel="stylesheet" href="/style.css?v=20261216d">
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1>好物排队购</h1>
+      <div class="sub">在线购物 · 支付方式选择（模拟支付，不存卡号）</div>
+    </div>
+    <div class="topbar-links">
+      <span id="topbarUser" class="topbar-user"></span>
+    </div>
+  </div>
+
+  <!-- 订单摘要：进支付页先看钱和货，再选渠道（FR-P2） -->
+  <div class="card">
+    <a href="/orders.html" class="back-link">‹ 返回我的订单</a>
+    <h2>订单信息</h2>
+    <div id="paySummary"><div class="empty">加载中…</div></div>
+  </div>
+
+  <!-- 支付渠道：进入支付页才选；成功前可换渠道、可重试不限次；成功后渠道固定 -->
+  <div class="card" id="channelCard">
+    <h2>选择支付渠道</h2>
+    <div class="pay-channels" id="payChannels"></div>
+    <div class="form" id="cardForm" style="display:none">
+      <div>
+        <label>卡号</label>
+        <input type="text" id="cardNo" inputmode="numeric" autocomplete="off"
+               placeholder="演示占位，任意输入即可，不会提交真实卡号" maxlength="23">
+        <div class="hint">本输入框仅作演示占位：页面不校验、不提交、不保存任何卡号。</div>
+      </div>
+    </div>
+    <div class="pay-ops" id="payOps">
+      <span class="pay-amount">应付：<b id="payAmount">￥0.00</b></span>
+      <span style="flex:1"></span>
+      <button type="button" class="btn btn-primary" id="payBtn">立即支付</button>
+    </div>
+    <div class="hint" id="payHint" style="margin-top:10px"></div>
+    <div class="hint" style="margin-top:8px">
+      <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+        <input type="checkbox" id="simulateFail" style="width:auto">
+        模拟一次支付失败（演示失败分支；真实模式下后端 MockPaymentAdapter 支持 simulateFailure，不影响成功路径）
+      </label>
+    </div>
+  </div>
+
+  <!-- 支付结果：成功 / 失败两种都能演示 -->
+  <div class="card" id="resultCard" style="display:none">
+    <h2 id="resultTitle">支付结果</h2>
+    <div id="resultBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/mock-data.js?v=20261216d"></script>
+<script src="/common.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/pay.js?v=20261216d"></script>
+</body>
+</html>

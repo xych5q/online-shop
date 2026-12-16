@@ -638,7 +638,7 @@ function renderDetail() {
         <tbody>
           ${d.pendingFailed.map((i) => `<tr>
             <td>${esc(i.username || i.name || '—')}</td><td>${esc(i.phone || '—')}</td><td>${fmtTime(i.submittedAt)}</td>
-            <td style="white-space:nowrap">
+            <td class="ops-cell">
               <button class="btn btn-outline btn-sm" data-requeue="${i.id != null ? i.id : i.intentId}">重新排队</button>
               <button class="btn btn-ghost btn-sm" data-void="${i.id != null ? i.id : i.intentId}">作废</button>
             </td>
@@ -953,7 +953,7 @@ function renderHistory(data) {
           <td>${fmtTime(h.publishedAt)}</td>
           <td>${fmtTime(h.closedAt)}</td>
           <td>${h.completedQuantity == null ? 0 : h.completedQuantity}</td>
-          <td style="white-space:nowrap">
+          <td class="ops-cell">
             <button class="btn btn-outline btn-sm" data-view="${h.id}">查看订单</button>
             <button class="btn btn-ghost btn-sm" data-onshelf="${h.id}" data-name="${esc(h.name)}">重新上架</button>
           </td>
@@ -1203,12 +1203,35 @@ async function deleteCategory(id, name) {
 let customers = [];
 let customerPage = 1;
 const CUSTOMER_PAGE_SIZE = 10;
+let customerSpend = {};   /* username -> 已完成订单累计实付（判断会员等级，口径同后端 sumCompletedSpent） */
+
+/* 会员等级：按 /api/seller/orders 全量已完成订单汇总（状态 COMPLETED 的 totalAmount 之和），
+   再用 enums.js 的 memberLevelBySpent 判档（1000 银卡 / 5000 金卡，与后端 MemberLevel 一致） */
+async function loadCustomerSpend() {
+  const map = {};
+  try {
+    let page = 1;
+    let last = 1;
+    do {
+      const d = await api('/api/seller/orders?page=' + page);
+      (d.items || []).forEach((o) => {
+        if (o.status === 'COMPLETED' && o.buyerUsername) {
+          map[o.buyerUsername] = Math.round(((map[o.buyerUsername] || 0) + Number(o.totalAmount || 0)) * 100) / 100;
+        }
+      });
+      last = d.totalPages || 1;
+      page++;
+    } while (page <= last && page <= 50);
+  } catch (e) { /* 订单取不到时会员列显示「—」，不影响客户列表 */ }
+  return map;
+}
 
 /** GET /api/seller/customers —— 接口返回全量（无分页参数），此处按 10 条/页本地分页 */
 async function loadCustomers() {
   try {
-    const data = await api('/api/seller/customers');
+    const [data, spendMap] = await Promise.all([api('/api/seller/customers'), loadCustomerSpend()]);
     customers = data.items || [];
+    customerSpend = spendMap || {};
     customerPage = 1;
     renderCustomers();
   } catch (e) {
@@ -1227,21 +1250,25 @@ function renderCustomers() {
   const start = (customerPage - 1) * CUSTOMER_PAGE_SIZE;
   const rows = customers
     .slice(start, start + CUSTOMER_PAGE_SIZE)
-    .map(
-      (b) => `<tr class="clickable" data-buyer="${b.id}" data-name="${esc(b.username)}">
+    .map((b) => {
+      const spent = Number(customerSpend[b.username] || 0);
+      const lv = J4Enum.memberLevelBySpent(spent);
+      const memKey = String(lv.key || 'REGULAR').toLowerCase();
+      return `<tr class="clickable" data-buyer="${b.id}" data-name="${esc(b.username)}">
         <td>${esc(b.username)}</td>
         <td>${esc(b.phone)}</td>
+        <td><span class="mem-badge mem-${memKey}" title="已完成订单累计实付 ￥${spent.toFixed(2)}">${esc(lv.label)}</span></td>
         <td>${b.defaultLocation ? esc(b.defaultLocation) : '<span class="muted">未填写</span>'}</td>
         <td>${fmtTime(b.createdAt)}</td>
         <td><button class="btn btn-outline btn-sm" data-detail="${b.id}">查看意向流水</button></td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   card.innerHTML = `
     <h2>客户 <span class="muted">共 ${customers.length} 位 · 按注册时间倒序 · 每页 ${CUSTOMER_PAGE_SIZE} 位</span></h2>
     <table class="table">
-      <thead><tr><th>用户名</th><th>联系电话</th><th>默认交易地点</th><th>注册时间</th><th></th></tr></thead>
+      <thead><tr><th>用户名</th><th>联系电话</th><th>会员等级</th><th>默认交易地点</th><th>注册时间</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <div class="pager">
@@ -1324,25 +1351,22 @@ async function changePassword() {
   }
 }
 
-/* ---------- 订单管理（J3-5 · 迭代 3 · 需求 B，接口 W3-3 已就绪） ----------
-   GET  /api/seller/orders?page=&status=     商家订单列表（每页 10、倒序，P5）
-   POST /api/seller/orders/{id}/advance      五状态单向逐级推进（不可跳级不可回退，B.1.1-6）
-   POST /api/seller/orders/{id}/cancel       商家单笔取消（前四态可取消，含开始发货）
-   POST /api/seller/orders/batch-cancel      批量取消 {orderIds:[..]}（G5：单接口单事务、
-                                             全部可取消才执行；任一不可取消 → 整批不执行，
-                                             400 + failed[{orderId,reason}]，状态与库存不变） */
-const ORDER_STATUS_META = {
-  PLACED:    { label: '客户下单', cls: 'st-placed' },
-  CONFIRMED: { label: '商家确认', cls: 'st-confirmed' },
-  PREPARED:  { label: '备货完成', cls: 'st-prepared' },
-  SHIPPING:  { label: '开始发货', cls: 'st-shipping' },
-  COMPLETED: { label: '交易完成', cls: 'st-completed' },
-  CANCELLED: { label: '已取消',   cls: 'st-cancelled' },
-};
-/* 商家可取消窗口：交易完成前的全部状态，含开始发货（批量裁定口径 #2） */
-const SELLER_CANCELLABLE = ['PLACED', 'CONFIRMED', 'PREPARED', 'SHIPPING'];
-/* 推进链（与 OrderService.ADVANCE_CHAIN 一致）：显示「推进到 ××」的目标状态 */
-const NEXT_STATUS = { PLACED: 'CONFIRMED', CONFIRMED: 'PREPARED', PREPARED: 'SHIPPING', SHIPPING: 'COMPLETED' };
+/* ---------- 订单管理（迭代 3 J3-5 → 迭代 4 J4-4：7 业务态 + 已取消、发货、物流更新） ----------
+   接口（2026-12-15 已合入 develop）：
+   GET  /api/seller/orders?page=&status=        商家订单列表（每页 10、倒序；status 取 8 个枚举名）
+   POST /api/seller/orders/{id}/advance         仅 PAID→CONFIRMED→PREPARED（单向逐级）
+   POST /api/seller/orders/{id}/ship            {carrier:"SF|ZHONGTO|YUANTO", trackingNo} 发货 → SHIPPING
+   POST /api/seller/orders/{id}/cancel          交易完成前（含 SHIPPING）可取消
+   POST /api/seller/orders/batch-cancel         {orderIds:[..]} 全部可取消才执行；否则 400 + failed[]
+   GET  /api/seller/orders/{orderId}/shipment   商家查物流（未发货返回待发货视图）
+   POST /api/seller/orders/{orderId}/shipment/status     {status} 四态严格单向推进（无回退）
+   PUT  /api/seller/orders/{orderId}/shipment/tracking-no {trackingNo} 运单号只能修改一次 */
+const ORDER_STATUS_META = J4Enum.order.meta;
+const ORDER_STATUS_LABEL = (s) => (ORDER_STATUS_META[s] ? ORDER_STATUS_META[s].label : s);
+/* 商家可取消窗口：交易完成前全部状态（含开始发货） */
+const SELLER_CANCELLABLE = ['PLACED', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'PREPARED', 'SHIPPING'];
+/* 推进链（OrderService.advance）：只推进到商家确认、备货完成；备货完成后走「发货」 */
+const NEXT_STATUS = { PAID: 'CONFIRMED', CONFIRMED: 'PREPARED' };
 
 const orderList = { page: 1, status: '', items: [], total: 0 };
 
@@ -1375,7 +1399,7 @@ function renderOrders() {
 
   if (!orderList.items.length) {
     card.innerHTML = `
-      <h2>订单管理 <span class="muted">状态推进与取消；可批量取消未完成订单</span></h2>
+      <h2>订单管理 <span class="muted">推进 · 发货 · 物流更新 · 取消；可批量取消未完成订单</span></h2>
       <div class="order-filter">
         状态筛选
         <select id="orderStatusFilter">
@@ -1395,7 +1419,7 @@ function renderOrders() {
   }
 
   card.innerHTML = `
-    <h2>订单管理 <span class="muted">状态单向推进 · 交易完成前（含开始发货）可取消 · 支持批量取消</span></h2>
+    <h2>订单管理 <span class="muted">状态单向推进 · 备货完成后发货 → 物流四态单向更新（不提供回退） · 交易完成前（含开始发货）可取消 · 支持批量取消</span></h2>
     <div class="order-filter">
       状态筛选
       <select id="orderStatusFilter">
@@ -1409,32 +1433,39 @@ function renderOrders() {
       <span style="flex:1"></span>
       <button type="button" class="btn btn-danger btn-sm" id="batchCancelBtn" disabled>批量取消选中订单</button>
     </div>
+    <div class="table-scroll">
     <table class="table">
       <thead><tr>
-        <th style="width:34px"></th><th>订单号</th><th>商品明细</th><th>金额</th><th>下单时间</th><th>状态</th><th>操作</th>
+        <th style="width:34px"></th><th>订单号</th><th>买家</th><th>商品明细</th><th>金额</th><th>下单时间</th><th>状态</th><th>操作</th>
       </tr></thead>
       <tbody>
         ${orderList.items.map((o) => {
           const cancellable = SELLER_CANCELLABLE.includes(o.status);
           const next = NEXT_STATUS[o.status];
+          const isPrepared = o.status === 'PREPARED';
+          const shipped = o.status === 'SHIPPING' || o.status === 'COMPLETED';
           const meta = ORDER_STATUS_META[o.status] || { label: o.status, cls: 'st-placed' };
           return `<tr class="${o.status === 'CANCELLED' ? 'row-locked' : ''}" data-oid="${esc(o.orderId)}">
             <td><input type="checkbox" class="order-ck" data-oid="${esc(o.orderId)}" ${cancellable ? '' : 'disabled'}></td>
             <td class="order-no-cell">${esc(o.orderNo)}</td>
+            <td>${esc(o.buyerUsername || '—')}</td>
             <td class="order-items-cell">${(o.items || []).map((it) =>
               `<div>${esc(it.productName || ('商品 #' + it.productId))} × ${esc(it.quantity)}</div>`).join('')}</td>
             <td>￥${fmtPrice(o.totalAmount)}</td>
-            <td>${fmtTime(o.createdAt)}</td>
+            <td class="nowrap">${fmtTime(o.createdAt)}</td>
             <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span></td>
-            <td style="white-space:nowrap">
-              ${next ? `<button class="btn btn-primary btn-sm" data-advance="${esc(o.orderId)}">推进到${ORDER_STATUS_META[next].label}</button>` : ''}
+            <td class="ops-cell">
+              ${next ? `<button class="btn btn-primary btn-sm" data-advance="${esc(o.orderId)}">推进到${ORDER_STATUS_LABEL(next)}</button>` : ''}
+              ${isPrepared ? `<button class="btn btn-primary btn-sm" data-shipbtn="${esc(o.orderId)}">发货</button>` : ''}
+              ${shipped ? `<button class="btn btn-outline btn-sm" data-logi="${esc(o.orderId)}">${o.status === 'SHIPPING' ? '物流更新' : '查看物流'}</button>` : ''}
               ${cancellable ? `<button class="btn btn-ghost btn-sm" data-cancel="${esc(o.orderId)}">取消</button>` : ''}
-              ${!next && !cancellable ? '<span class="muted">—</span>' : ''}
+              ${!next && !isPrepared && !shipped && !cancellable ? '<span class="muted">—</span>' : ''}
             </td>
           </tr>`;
         }).join('')}
       </tbody>
     </table>
+    </div>
     <div class="pager">
       <span>共 ${orderList.total} 单 · 第 ${orderList.page} / ${totalPages} 页</span>
       <button class="btn btn-ghost btn-sm" id="oPrev" ${orderList.page <= 1 ? 'disabled' : ''}>上一页</button>
@@ -1483,6 +1514,12 @@ function bindOrderRowActions() {
   });
   card.querySelectorAll('[data-advance]').forEach((b) =>
     b.addEventListener('click', () => advanceOrder(Number(b.dataset.advance)))
+  );
+  card.querySelectorAll('[data-shipbtn]').forEach((b) =>
+    b.addEventListener('click', () => openShipModal(Number(b.dataset.shipbtn)))
+  );
+  card.querySelectorAll('[data-logi]').forEach((b) =>
+    b.addEventListener('click', () => openLogiModal(Number(b.dataset.logi)))
   );
   card.querySelectorAll('[data-cancel]').forEach((b) =>
     b.addEventListener('click', (e) => {
@@ -1559,8 +1596,380 @@ async function batchCancelOrders() {
   }
 }
 
+/* ---------- J4-4 发货（A3）与物流更新（L4-3） ---------- */
+const shipState = { orderId: null };
+const logiState = { orderId: null, shipment: null };
+
+/* 发货弹窗：快递公司从 enums.js 取（顺丰 / 中通 / 圆通，不可自定义）+ 运单号非空 */
+function openShipModal(orderId) {
+  const o = orderList.items.find((x) => String(x.orderId) === String(orderId));
+  shipState.orderId = orderId;
+  $('#shipModalTitle').textContent = `发货 · 订单 ${o ? o.orderNo : orderId}`;
+  $('#shipCarrier').innerHTML = J4Enum.carrier.order
+    .map((k) => `<option value="${k}">${J4Enum.carrier.meta[k].label}</option>`).join('');
+  $('#shipTrackingNo').value = '';
+  $('#shipError').textContent = '';
+  const btn = $('#shipSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '确认发货';
+  $('#shipModal').classList.add('show');
+  $('#shipTrackingNo').focus();
+}
+
+async function submitShip() {
+  const carrier = $('#shipCarrier').value;
+  const trackingNo = $('#shipTrackingNo').value.trim();
+  if (!trackingNo) {
+    $('#shipError').textContent = '请填写运单号';
+    return;
+  }
+  const btn = $('#shipSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '发货中…';
+  try {
+    await api(`/api/seller/orders/${shipState.orderId}/ship`, {
+      method: 'POST', body: { carrier, trackingNo },
+    });
+    $('#shipModal').classList.remove('show');
+    toast('已发货，订单进入「开始发货」并发货事件已交给配送域', 'ok');
+    loadOrders();
+  } catch (e) {
+    $('#shipError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '确认发货';
+  }
+}
+
+/* 物流轮询/更新弹窗：四态严格单向，只给「推进到下一状态」按钮，不提供回退 */
+async function openLogiModal(orderId) {
+  logiState.orderId = orderId;
+  $('#logiModalTitle').textContent = '物流信息';
+  $('#logiBody').innerHTML = '<div class="empty">加载中…</div>';
+  $('#logiModal').classList.add('show');
+  await refreshLogi();
+}
+
+async function refreshLogi(orderId) {
+  const oid = orderId || logiState.orderId;
+  try {
+    const d = await api(`/api/seller/orders/${oid}/shipment`);
+    logiState.shipment = d.shipment;
+    renderLogi(d.shipment);
+  } catch (e) {
+    $('#logiBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+
+function renderLogi(s) {
+  const box = $('#logiBody');
+  if (!s) {
+    box.innerHTML = '<div class="empty">暂无物流信息。</div>';
+    return;
+  }
+  if (!s.shipped) {
+    box.innerHTML = `<div class="block-banner"><b>待发货。</b>该订单尚未发货，暂无快递公司与轨迹。</div>`;
+    return;
+  }
+  const st = J4Enum.shipmentStatus(s.status);
+  const steps = J4Enum.shipment.order.map((k, i) => {
+    const cls = i < st.index ? 'done' : (i === st.index ? 'active' : '');
+    return `<div class="ship-step ${cls}"><span class="ship-dot"></span><span class="ship-label">${J4Enum.shipment.meta[k].label}</span></div>`;
+  }).join('<div class="ship-bar"></div>');
+  const tracks = (s.traces || []).slice().reverse().map((t) => `
+    <li class="ship-track-item">
+      <span class="ship-track-time">${fmtTime(t.changedAt)}</span>
+      <span class="ship-track-text">${esc(t.statusLabel || J4Enum.shipmentStatus(t.status).label)}${t.operator ? ' · ' + esc(t.operator) : ''}</span>
+    </li>`).join('');
+  const canAdvance = !!s.nextStatus;
+  box.innerHTML = `
+    <div class="as-item-head" style="margin-bottom:12px">
+      <span class="order-no">${esc(s.carrierLabel || J4Enum.carrierLabel(s.carrier))}</span>
+      <span class="muted">运单号 ${esc(s.trackingNo || '—')}</span>
+      <span style="flex:1"></span>
+      <span class="order-badge ${st.cls}">${esc(s.statusLabel || st.label)}</span>
+    </div>
+    <div class="ship-steps">${steps}</div>
+    ${tracks ? `<div class="divider"></div><ul class="ship-tracks">${tracks}</ul>` : '<div class="hint">暂无轨迹明细。</div>'}
+    <div class="actions" style="margin-top:14px">
+      ${canAdvance
+        ? `<button type="button" class="btn btn-primary btn-sm" id="logiAdvanceBtn">推进到下一状态：${esc(s.nextStatusLabel || J4Enum.shipmentStatus(s.nextStatus).label)}</button>`
+        : '<span class="hint">物流已签收（末态），不能再推进。</span>'}
+      ${s.canModifyTrackingNo
+        ? '<button type="button" class="btn btn-outline btn-sm" id="logiTrackEditBtn">修改运单号（仅一次）</button>'
+        : '<span class="hint">运单号已不可修改（只能修改一次）。</span>'}
+    </div>
+    <div id="logiTrackEdit" style="display:none;margin-top:10px">
+      <div class="form">
+        <div>
+          <label>新运单号</label>
+          <input type="text" id="logiNewTrackingNo" maxlength="40" placeholder="输入新的运单号">
+          <div class="hint">运单号只能修改一次，修改后不可再改。</div>
+        </div>
+        <div class="error" id="logiError"></div>
+        <div class="actions" style="margin-top:0">
+          <button type="button" class="btn btn-primary btn-sm" id="logiTrackSaveBtn">保存运单号</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="logiTrackCancelBtn">取消</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const adv = $('#logiAdvanceBtn');
+  if (adv) adv.addEventListener('click', () => advanceLogi(s.nextStatus, s.nextStatusLabel));
+  const edit = $('#logiTrackEditBtn');
+  if (edit) edit.addEventListener('click', () => {
+    $('#logiTrackEdit').style.display = '';
+    $('#logiNewTrackingNo').value = '';
+    $('#logiError').textContent = '';
+    $('#logiNewTrackingNo').focus();
+  });
+  const cancelEdit = $('#logiTrackCancelBtn');
+  if (cancelEdit) cancelEdit.addEventListener('click', () => { $('#logiTrackEdit').style.display = 'none'; });
+  const saveEdit = $('#logiTrackSaveBtn');
+  if (saveEdit) saveEdit.addEventListener('click', () => saveTrackingNo(saveEdit));
+}
+
+/* 推进物流状态：只推下一态；不可回退、不可跳级（后端同样复检） */
+async function advanceLogi(nextStatus, nextLabel) {
+  if (!nextStatus) return;
+  if (!confirm(`确认把物流状态推进到「${nextLabel || nextStatus}」？物流状态严格单向，不可回退、不可跳级。`)) return;
+  const btn = $('#logiAdvanceBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const d = await api(`/api/seller/orders/${logiState.orderId}/shipment/status`, {
+      method: 'POST', body: { status: nextStatus },
+    });
+    logiState.shipment = d.shipment;
+    renderLogi(d.shipment);
+    toast(`物流状态已更新为「${d.shipment.statusLabel || nextLabel}」`, 'ok');
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message, 'err');
+  }
+}
+
+async function saveTrackingNo(btn) {
+  const trackingNo = $('#logiNewTrackingNo').value.trim();
+  if (!trackingNo) {
+    $('#logiError').textContent = '运单号不能为空';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const d = await api(`/api/seller/orders/${logiState.orderId}/shipment/tracking-no`, {
+      method: 'PUT', body: { trackingNo },
+    });
+    logiState.shipment = d.shipment;
+    renderLogi(d.shipment);
+    toast('运单号已修改（只能修改一次，之后不可再改）', 'ok');
+  } catch (e) {
+    btn.disabled = false;
+    $('#logiError').textContent = e.message;
+  }
+}
+
+/* ---------- J4-4 售后受理页：接口（董嘉润 D4-2）已联调 ----------
+   GET  /api/seller/aftersales?page=&status=     售后申请列表（每页 10、倒序）
+   POST /api/seller/aftersales/{id}/accept        受理登记（状态仍为待处理）
+   POST /api/seller/aftersales/{id}/result        {resultType:"RETURN|REFUND|EXCHANGE", result}
+   POST /api/seller/aftersales/{id}/reject        {rejectReason} */
+const afterSaleList = { page: 1, status: '', items: [], total: 0 };
+const AFTER_SALE_META = J4Enum.afterSale.meta;
+
+function renderAfterSaleTab() {
+  afterSaleList.page = 1;
+  loadAfterSales();
+}
+
+async function loadAfterSales() {
+  const card = $('#aftersalesCard');
+  if (!card) return;
+  try {
+    const q = `?page=${afterSaleList.page}${afterSaleList.status ? `&status=${encodeURIComponent(afterSaleList.status)}` : ''}`;
+    const data = await api('/api/seller/aftersales' + q);
+    afterSaleList.page = data.page || 1;
+    afterSaleList.total = data.total || 0;
+    afterSaleList.items = data.items || [];
+    renderAfterSales();
+  } catch (e) {
+    card.innerHTML = `<h2>售后受理</h2><div class="empty" style="padding:18px">${esc(e.message)}</div>`;
+  }
+}
+
+function renderAfterSales() {
+  const card = $('#aftersalesCard');
+  if (!card) return;
+  const totalPages = Math.max(Math.ceil(afterSaleList.total / 10), 1);
+  const statusOptions = Object.keys(AFTER_SALE_META)
+    .map((s) => `<option value="${s}" ${afterSaleList.status === s ? 'selected' : ''}>${AFTER_SALE_META[s].label}</option>`)
+    .join('');
+  const rows = afterSaleList.items.map((a) => {
+    const meta = J4Enum.afterSaleStatus(a.status);
+    const pending = a.status === 'PENDING';
+    return `<tr>
+      <td class="order-no-cell">${esc(a.afterSaleNo || ('售后 #' + a.afterSaleId))}</td>
+      <td>${esc(a.orderNo || '—')}<br><span class="muted">订单项 ${esc(a.orderItemId)}</span></td>
+      <td>${esc(a.buyerUsername || '—')}</td>
+      <td>${esc(a.productName || '—')}</td>
+      <td class="as-title-cell">${esc(a.title)}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ''}
+        ${Array.isArray(a.imageUrls) && a.imageUrls.length ? `<div class="muted">凭证：${esc(a.imageUrls.join('、'))}</div>` : ''}</td>
+      <td><span class="order-badge ${meta.cls}">${esc(meta.label)}</span>${pending && a.accepted ? '<div class="muted">已受理</div>' : ''}</td>
+      <td>${a.resultTypeLabel ? `<b>${esc(a.resultTypeLabel)}</b> · ` : ''}${esc(a.result || '—')}</td>
+      <td class="ops-cell">
+        ${pending ? `
+          ${a.accepted ? '<span class="muted">已受理</span>' : `<button class="btn btn-outline btn-sm" data-as-act="accept" data-as-id="${esc(a.afterSaleId)}">受理</button>`}
+          <button class="btn btn-primary btn-sm" data-as-act="result" data-as-id="${esc(a.afterSaleId)}">录入结果</button>
+          <button class="btn btn-ghost btn-sm" data-as-act="reject" data-as-id="${esc(a.afterSaleId)}">驳回</button>
+        ` : '<span class="muted">已处理</span>'}
+      </td>
+    </tr>`;
+  }).join('');
+  card.innerHTML = `
+    <h2>售后受理 <span class="muted">售后申请列表与处理结果录入</span></h2>
+    <div class="order-filter">
+      状态筛选
+      <select id="asStatusFilter">
+        <option value="" ${afterSaleList.status ? '' : 'selected'}>全部</option>
+        ${statusOptions}
+      </select>
+    </div>
+    ${afterSaleList.items.length ? `
+    <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>售后单号</th><th>订单 / 订单项</th><th>买家</th><th>商品</th><th>标题 / 描述 / 凭证</th><th>状态</th><th>处理结果</th><th>操作</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    </div>
+    ` : `<div class="empty" style="padding:18px">${afterSaleList.status ? '该状态下暂无售后申请' : '还没有售后申请'}</div>`}
+    <div class="pager">
+      <span>共 ${afterSaleList.total} 条 · 第 ${afterSaleList.page} / ${totalPages} 页</span>
+      <button class="btn btn-ghost btn-sm" id="asPrev" ${afterSaleList.page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn btn-ghost btn-sm" id="asNext" ${afterSaleList.page >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>
+    <div class="hint" style="margin-top:10px">处理结果类型：退货 / 退款 / 换货。退货回补库存且不自动重新上架；退款按订单项实付金额原路退回（不含运费）；换货无库存和资金动作。处理结果不影响订单状态。</div>
+  `;
+  const sel = $('#asStatusFilter');
+  if (sel) sel.addEventListener('change', () => {
+    afterSaleList.status = sel.value;
+    afterSaleList.page = 1;
+    loadAfterSales();
+  });
+  const prev = $('#asPrev');
+  const next = $('#asNext');
+  if (prev) prev.addEventListener('click', () => { afterSaleList.page--; loadAfterSales(); });
+  if (next) next.addEventListener('click', () => { afterSaleList.page++; loadAfterSales(); });
+  card.querySelectorAll('[data-as-act]').forEach((btn) => btn.addEventListener('click', () => {
+    const id = btn.dataset.asId;
+    if (btn.dataset.asAct === 'accept') acceptAfterSale(id);
+    if (btn.dataset.asAct === 'result') resultAfterSale(id);
+    if (btn.dataset.asAct === 'reject') rejectAfterSale(id);
+  }));
+}
+
+async function acceptAfterSale(id) {
+  if (!confirm('确认受理该售后申请？受理后买家不能撤回。')) return;
+  try {
+    await api(`/api/seller/aftersales/${id}/accept`, { method: 'POST', body: {} });
+    toast('已受理售后申请', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+/* 录入处理结果弹窗：退货回补库存、退款原路部分退回（不含运费）、换货无库存/资金动作 */
+const asModalState = { afterSaleId: null };
+
+function openAsResultModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asResultTitle').textContent = '录入处理结果' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asResultType').innerHTML = J4Enum.resultType.order
+    .map((k) => `<option value="${k}">${J4Enum.resultType.meta[k].label}（${k}）</option>`).join('');
+  $('#asResultHint').textContent = J4Enum.resultType.meta.RETURN.hint;
+  $('#asResultText').value = '';
+  $('#asResultCount').textContent = '0';
+  $('#asResultError').textContent = '';
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '提交处理结果';
+  $('#asResultModal').classList.add('show');
+  $('#asResultText').focus();
+}
+
+async function submitAsResult() {
+  const type = $('#asResultType').value;
+  const conclusion = $('#asResultText').value.trim();
+  if (!type) { $('#asResultError').textContent = '请选择处理结果类型'; return; }
+  if (!conclusion) { $('#asResultError').textContent = '处理结论不能为空'; return; }
+  if (conclusion.length > 500) { $('#asResultError').textContent = '处理结论不能超过 500 个字'; return; }
+  const btn = $('#asResultSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/result`, {
+      method: 'POST',
+      body: { resultType: type, result: conclusion },
+    });
+    $('#asResultModal').classList.remove('show');
+    toast('处理结果已录入', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    $('#asResultError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '提交处理结果';
+  }
+}
+
+function openAsRejectModal(id) {
+  asModalState.afterSaleId = id;
+  const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
+  $('#asRejectTitle').textContent = '驳回售后申请' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
+  $('#asRejectText').value = '';
+  $('#asRejectError').textContent = '';
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = false;
+  btn.textContent = '确认驳回';
+  $('#asRejectModal').classList.add('show');
+  $('#asRejectText').focus();
+}
+
+async function submitAsReject() {
+  const reason = $('#asRejectText').value.trim();
+  if (!reason) { $('#asRejectError').textContent = '驳回原因不能为空'; return; }
+  if (reason.length > 500) { $('#asRejectError').textContent = '驳回原因不能超过 500 个字'; return; }
+  const btn = $('#asRejectSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    await api(`/api/seller/aftersales/${asModalState.afterSaleId}/reject`, {
+      method: 'POST',
+      body: { rejectReason: reason },
+    });
+    $('#asRejectModal').classList.remove('show');
+    toast('已驳回售后申请', 'ok');
+    loadAfterSales();
+  } catch (e) {
+    $('#asRejectError').textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = '确认驳回';
+  }
+}
+
+function resultAfterSale(id) { openAsResultModal(id); }
+function rejectAfterSale(id) { openAsRejectModal(id); }
+
+$('#asResultType').addEventListener('change', () => {
+  const k = $('#asResultType').value;
+  $('#asResultHint').textContent = J4Enum.afterSaleResultType(k).hint || '';
+});
+$('#asResultText').addEventListener('input', () => {
+  $('#asResultCount').textContent = $('#asResultText').value.length;
+});
+$('#asResultSubmitBtn').addEventListener('click', submitAsResult);
+$('#asRejectSubmitBtn').addEventListener('click', submitAsReject);
+
 /* ---------- Tab 切换 & 事件 ---------- */
-const TABS = ['current', 'orders', 'categories', 'customers', 'history'];
+const TABS = ['current', 'orders', 'aftersales', 'categories', 'customers', 'history'];
 let currentTab = 'current';
 
 function switchTab(name) {
@@ -1573,6 +1982,7 @@ function switchTab(name) {
   });
   if (name === 'current') loadProducts(false);
   if (name === 'orders') loadOrders();
+  if (name === 'aftersales') renderAfterSaleTab();
   if (name === 'history') loadHistory();
   if (name === 'categories') loadCategoryTree();
   if (name === 'customers') loadCustomers();
@@ -1592,6 +2002,8 @@ $('#changePwdLink').addEventListener('click', () => {
   $('#pwdMask').classList.add('show');
 });
 $('#pwdSubmit').addEventListener('click', changePassword);
+$('#shipSubmitBtn').addEventListener('click', submitShip);
+$('#shipTrackingNo').addEventListener('keydown', (e) => e.key === 'Enter' && submitShip());
 document.querySelectorAll('[data-close]').forEach((btn) =>
   btn.addEventListener('click', () => $('#' + btn.dataset.close).classList.remove('show'))
 );

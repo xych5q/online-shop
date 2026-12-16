@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>好物排队购 —— 结算</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=20261216d">
 </head>
 <body>
 <div class="container">
@@ -25,14 +25,19 @@
   <div class="card">
     <a href="/cart.html" class="back-link">‹ 返回购物车</a>
     <div class="section-title">确认结算</div>
+    <!-- 收货地址选择（FR-L2 / D4-3）：默认选中默认地址；下单后抄进订单快照 -->
+    <div id="checkoutAddr"></div>
     <div id="checkoutBody"><div class="empty">加载中…</div></div>
     <div id="checkoutOps" style="display:none"></div>
-    <div class="list-note">结算以购物车勾选条目为准；下单成功后已结算商品移出购物车，未勾选商品保留。</div>
+    <div class="list-note">结算以购物车勾选条目为准；下单成功后已结算商品移出购物车，未勾选商品保留。下单后订单进入「待支付」，到支付页选择渠道完成模拟支付。</div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/auth.js"></script>
-<script src="/checkout.js"></script>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/mock-data.js?v=20261216d"></script>
+<script src="/common.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/checkout.js?v=20261216d"></script>
 </body>
 </html>
