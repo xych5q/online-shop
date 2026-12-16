@@ -2,8 +2,11 @@ package com.group1.onlineshop.service;
 
 import com.group1.onlineshop.domain.port.OrderEventPort;
 import com.group1.onlineshop.domain.port.PaymentPort;
+import com.group1.onlineshop.domain.service.OrderPricingService;
+import com.group1.onlineshop.domain.service.PricingBreakdown;
 import com.group1.onlineshop.domain.valueobject.Address;
 import com.group1.onlineshop.domain.valueobject.Carrier;
+import com.group1.onlineshop.domain.valueobject.MemberLevel;
 import com.group1.onlineshop.domain.valueobject.Money;
 import com.group1.onlineshop.domain.valueobject.PaymentMethod;
 import com.group1.onlineshop.domain.valueobject.PaymentRecord;
@@ -66,8 +69,9 @@ import java.util.stream.Collectors;
  * 客户取消窗口为前五态（含已支付，原路退款），商家取消窗口为交易完成前全部状态（含 SHIPPING）。
  * 新增支付、确认收货、发货与超时取消均经 Order 聚合的业务方法流转，非法流转由聚合抛领域异常。
  * 领域事件在状态变更处写入聚合，事务提交后 pull 并经 {@link OrderEventPort} 出站，不依赖 Spring Event。
- * 下单方法体内地址快照 → 实付字段（shippingFee/discountAmount 置零）→ 状态推进（markPlaced/awaitPayment）
- * 三步按序共存；计价服务（FR-X1/X2/X4/X5）不在本任务范围。
+ * 下单方法体内计价明细 → 地址快照 → 状态推进（markPlaced/awaitPayment）三步按序共存；
+ * L4-4 计价已接入：OrderPricingService 计算运费/折扣/实付，会员等级取 W4-4 实时累计消费，
+ * 首单由历史订单数判定；Buyer 无生日字段，生日月传 null（不触发生日礼遇，也未改 Buyer 骨架）。
  */
 @Service
 @RequiredArgsConstructor
@@ -98,6 +102,8 @@ public class OrderService {
     private final ProductService productService;
     private final PaymentPort paymentPort;
     private final OrderEventPort orderEventPort;
+    private final OrderPricingService orderPricingService;
+    private final OrderQueryService orderQueryService;
 
     /** 待支付超时默认值，可由 application.properties / 启动参数覆盖。 */
     @Value("${order.payment-timeout-hours:24}")
@@ -170,8 +176,15 @@ public class OrderService {
             productService.deductStock(entry.getKey(), entry.getValue());
         }
 
-        // 生成一笔订单 + 多条明细（整单一套状态）。实付=商品金额+运费−折扣；
-        // 计价服务（FR-X1/X2/X4/X5）不在本任务范围，本任务落库两个明细字段为 0，totalAmount 即实付。
+        // L4-4 计价：商品金额 → 会员等级（W4-4 实时累计消费）→ 首单判定；Buyer 无生日字段故传 null。
+        // 实付口径 SRS §4.4：payable = 商品金额 − 优惠 + 运费，运费不参与折扣。
+        Money goodsAmount = new Money(totalAmount);
+        MemberLevel memberLevel = MemberLevel.fromTotalSpent(
+                orderQueryService.sumCompletedSpent(buyer.getId()));
+        boolean firstOrder = orderRepository.findAllByBuyerIdOrderByCreatedAtDesc(buyer.getId()).isEmpty();
+        PricingBreakdown pricing = orderPricingService.price(goodsAmount, memberLevel, null, firstOrder);
+
+        // 生成一笔订单 + 多条明细（整单一套状态），三个金额字段都按计价结果落库。
         Order order = new Order();
         order.setOrderNo(nextOrderNo());
         order.setBuyerId(buyer.getId());
@@ -185,9 +198,9 @@ public class OrderService {
             order.setReceiverCity(snapshot.city());
             order.setReceiverDetail(snapshot.detail());
         }
-        order.setTotalAmount(totalAmount);
-        order.setShippingFee(BigDecimal.ZERO);
-        order.setDiscountAmount(BigDecimal.ZERO);
+        order.setTotalAmount(pricing.payable().amount());
+        order.setShippingFee(pricing.shippingFee().amount());
+        order.setDiscountAmount(pricing.totalDiscount().amount());
         orderRepository.save(order);
         order.markPlaced();
         order.awaitPayment();
@@ -213,7 +226,7 @@ public class OrderService {
                 "orderId", order.getId(),
                 "orderNo", order.getOrderNo(),
                 "status", order.getStatus().name(),
-                "totalAmount", totalAmount);
+                "totalAmount", pricing.payable().amount());
     }
 
     // ---------------------------------------------------------------- P1 支付
