@@ -1,0 +1,51 @@
+# 轻量单测工作流：仅用于 PR 分支验证。
+# 复用 CI 的 MySQL service 跑全量 mvn test；不构建/推送镜像，不建 Release，不跑冒烟。
+name: Order Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_pwd
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: onlineshop_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_pwd"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - name: 检出分支
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 全量单测（连 services 里的 MySQL）
+        env:
+          DB_USER: root
+          DB_PASSWORD: root_pwd
+        run: cd server && mvn -B clean test
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: server/target/surefire-reports/
+          if-no-files-found: warn
