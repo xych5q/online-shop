@@ -225,7 +225,7 @@ class SellerHistoryOrderApiTest {
         Buyer buyer = new Buyer();
         buyer.setUsername(username);
         buyer.setPasswordHash("x");
-        buyer.setPhone("13800000001");
+        buyer.setPhone("138" + String.format("%08d", Math.abs(username.hashCode()) % 100000000));
         buyer.setDefaultLocation("食堂");
         return buyerRepository.save(buyer);
     }
