@@ -38,6 +38,10 @@ app:
     dir: ./target/test-uploads
   history:
     page-size: 10
+  agent:
+    api-key: ${AGENT_API_KEY:}
+    api-version: 2026-11-19
+    base-url: ${AGENT_BASE_URL:}
 
 logging:
   level:
