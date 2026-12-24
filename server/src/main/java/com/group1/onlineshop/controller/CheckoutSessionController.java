@@ -1,0 +1,76 @@
+package com.group1.onlineshop.controller;
+
+import com.group1.onlineshop.service.CheckoutSessionService;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+/**
+ * ACP 结算会话控制器（迭代 5 · Agent+ 阶段 3，王振涛 W5-1/W5-2/W5-3）。
+ *
+ * <pre>
+ * POST /checkout_sessions                     创建结算会话（T10 锁价）
+ * POST /checkout_sessions/{id}                更新（全量替换 line_items）
+ * GET  /checkout_sessions/{id}                检索权威状态
+ * POST /checkout_sessions/{id}/complete       完成下单（W5-2）
+ * POST /checkout_sessions/{id}/cancel         取消（W5-3）
+ * </pre>
+ *
+ * <p>鉴权（Bearer）、API-Version、Idempotency-Key、商户级幂等缓存与
+ * {@code Idempotent-Replayed} 头为陈星宇 C5-1 横切中间件职责，本控制器不重复实现。
+ * 错误对象由 {@link com.group1.onlineshop.exception.AgentExceptionHandler} 按 ACP 协议输出。
+ */
+@RestController
+@RequiredArgsConstructor
+public class CheckoutSessionController {
+
+    private final CheckoutSessionService sessionService;
+
+    /** 公网 Base URL；留空时从请求 Host 推导（隧道地址变更后无需改代码） */
+    @Value("${agent.base-url:}")
+    private String configuredBaseUrl;
+
+    @PostMapping("/checkout_sessions")
+    public Map<String, Object> create(@RequestBody(required = false) Map<String, Object> body,
+                                      HttpServletRequest request) {
+        return sessionService.create(body, baseUrl(request));
+    }
+
+    @PostMapping("/checkout_sessions/{id}")
+    public Map<String, Object> update(@PathVariable String id,
+                                      @RequestBody(required = false) Map<String, Object> body,
+                                      HttpServletRequest request) {
+        return sessionService.update(id, body, baseUrl(request));
+    }
+
+    @GetMapping("/checkout_sessions/{id}")
+    public Map<String, Object> get(@PathVariable String id, HttpServletRequest request) {
+        return sessionService.get(id, baseUrl(request));
+    }
+
+    private String baseUrl(HttpServletRequest request) {
+        if (configuredBaseUrl != null && !configuredBaseUrl.isBlank()) {
+            return configuredBaseUrl.replaceAll("/+$", "");
+        }
+        String proto = request.getHeader("X-Forwarded-Proto");
+        if (proto == null || proto.isBlank()) {
+            proto = request.getScheme();
+        }
+        String host = request.getHeader("X-Forwarded-Host");
+        if (host == null || host.isBlank()) {
+            host = request.getServerName();
+            int port = request.getServerPort();
+            if (port != 80 && port != 443) {
+                host = host + ":" + port;
+            }
+        }
+        return proto + "://" + host;
+    }
+}

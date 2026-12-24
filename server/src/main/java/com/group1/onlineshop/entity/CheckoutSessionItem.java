@@ -28,6 +28,10 @@ public class CheckoutSessionItem {
     @Column(nullable = false, length = 64)
     private String sessionId;
 
+    /** ACP 侧商品 id（feed 的字符串 id，如 P-1002 / SKU 变体 id；权威响应回填用） */
+    @Column(nullable = false, length = 64)
+    private String feedId;
+
     /** 商品 id（Product.id，ACP line_items[].id 映射后的库内 Long） */
     @Column(nullable = false)
     private Long productId;
