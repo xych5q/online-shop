@@ -26,11 +26,11 @@ public class AgentExceptionHandler {
     /** L5-3 抛出的库存异常 → ACP 409 STOCK_NOT_ENOUGH / 404 PRODUCT_NOT_FOUND */
     @ExceptionHandler(StockNotEnoughException.class)
     public ResponseEntity<Map<String, Object>> handleStock(StockNotEnoughException e) {
-        String param = "PRODUCT_NOT_FOUND".equals(e.code())
-                ? "$.line_items[" + e.lineIndex() + "].id"
-                : "$.line_items[" + e.lineIndex() + "].quantity";
+        String param = StockNotEnoughException.CODE_PRODUCT_NOT_FOUND.equals(e.getCode())
+                ? "$.line_items[" + e.getLineIndex() + "].id"
+                : "$.line_items[" + e.getLineIndex() + "].quantity";
         return ResponseEntity.status(e.getStatus())
-                .body(error("invalid_request", e.code(), e.getMessage(), param));
+                .body(error("invalid_request", e.getCode(), e.getMessage(), param));
     }
 
     private Map<String, Object> error(String type, String code, String message, String param) {

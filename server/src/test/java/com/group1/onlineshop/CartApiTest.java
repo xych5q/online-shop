@@ -418,11 +418,12 @@ class CartApiTest {
     /** 注册并登录一个买家，返回 token（用户名带时间戳避免跨测试重名） */
     private String registerBuyer(String prefix) throws Exception {
         String username = prefix + "_" + (System.currentTimeMillis() % 10000000L);
+        String phone = "138" + String.format("%08d", Math.abs(System.nanoTime() % 100000000L));
         String password = "abcd1234";
         mockMvc.perform(post("/api/buyers/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password
-                                + "\",\"phone\":\"13800000001\",\"phoneConfirm\":\"13800000001\"}"))
+                                + "\",\"phone\":\"" + phone + "\",\"phoneConfirm\":\"" + phone + "\"}"))
                 .andExpect(status().isOk());
         MvcResult result = mockMvc.perform(post("/api/buyers/login")
                         .contentType(MediaType.APPLICATION_JSON)

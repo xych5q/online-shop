@@ -126,10 +126,24 @@ function renderList() {
   renderOps();
 }
 
-/* 底部操作条：勾选计数 + 批量转收藏 + 去结算（G12：购物车不显示总计金额） */
+/* 底部操作条：勾选计数 + 批量转收藏 + 去结算（G12：购物车不显示总计金额）
+   仅当已勾选商品未满免运费门槛时，提示本单运费与还差多少免运费（不展示商品合计） */
 function renderOps() {
   const ops = $('#cartOps');
   const ids = checkedIds();
+  const cfg = (typeof J4Enum !== 'undefined' && J4Enum.pricing)
+    ? J4Enum.pricing : { freeShippingThreshold: 100, shippingFee: 8 };
+  const picked = items.filter((it) => ids.includes(it.productId));
+  const goodsTotal = picked.reduce((sum, it) => sum + Number(it.unitPrice) * Number(it.quantity), 0);
+  let shipTip = '';
+  if (ids.length) {
+    if (goodsTotal < cfg.freeShippingThreshold) {
+      const diff = cfg.freeShippingThreshold - goodsTotal;
+      shipTip = `<div class="ship-tip warn">已选商品未满 ￥${cfg.freeShippingThreshold}，本单将收运费 ￥${Number(cfg.shippingFee).toFixed(2)}；再选 ￥${diff.toFixed(2)} 即可免运费。</div>`;
+    } else {
+      shipTip = `<div class="ship-tip ok">已选商品满 ￥${cfg.freeShippingThreshold}，本单免运费。</div>`;
+    }
+  }
   ops.innerHTML = `
     <div class="cart-ops">
       <label class="cart-all"><input type="checkbox" id="ckAll"> 全选可结算商品</label>
@@ -138,6 +152,7 @@ function renderOps() {
       <button type="button" class="btn btn-outline" id="toFavBtn" ${ids.length ? '' : 'disabled'}>转收藏</button>
       <button type="button" class="btn btn-primary" id="checkoutBtn" ${ids.length ? '' : 'disabled'}>去结算</button>
     </div>
+    ${shipTip}
   `;
   const all = $('#ckAll');
   const selectable = items.filter((it) => it.available);
@@ -192,6 +207,7 @@ async function changeQuantity(productId, step) {
     it.subtotal = Number(it.unitPrice) * next;
     $('#qty-' + it.productId).textContent = next;
     $('#sub-' + it.productId).textContent = fmtPrice(it.subtotal);
+    renderOps();   /* 数量变化后同步「满 ￥100 免运费」提示 */
   } catch (e) {
     if (e.status === 401) {
       clearBuyerSession();

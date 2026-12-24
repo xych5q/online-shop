@@ -40,9 +40,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -89,7 +91,11 @@ public class OrderService {
     /** 商家取消窗口：交易完成前全部状态，含 SHIPPING */
     private static final List<Order.Status> SELLER_CANCELLABLE = STATUS_CHAIN.subList(0, 6);
 
-    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** 订单号时间戳精确到毫秒；配合 4 位随机与进程内递增序号，避免同秒批量下单撞号。 */
+    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+
+    /** 进程内单调递增序号，与毫秒时间戳组合后同一毫秒内也不会重复。 */
+    private static final AtomicLong ORDER_NO_SEQ = new AtomicLong();
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -587,10 +593,23 @@ public class OrderService {
         orderAuditLogRepository.save(log);
     }
 
-    /** 订单号：ORD + 时间戳 + 3 位随机（订单表唯一约束兜底，冲突概率可忽略） */
+    /**
+     * 订单号：ORD + 毫秒时间戳 + 4 位随机 + 6 位进程内递增序号。
+     * 生成后先查重一次，命中则重新生成一次；最终仍由 orders.order_no 唯一约束兜底。
+     */
     private String nextOrderNo() {
+        String candidate = rawOrderNo();
+        if (orderRepository.existsByOrderNo(candidate)) {
+            candidate = rawOrderNo();
+        }
+        return candidate;
+    }
+
+    private String rawOrderNo() {
+        long seq = ORDER_NO_SEQ.updateAndGet(v -> v >= 999_999L ? 1L : v + 1L);
         return "ORD" + LocalDateTime.now().format(ORDER_NO_FMT)
-                + ThreadLocalRandom.current().nextInt(100, 1000);
+                + String.format(Locale.ROOT, "%04d", ThreadLocalRandom.current().nextInt(0, 10_000))
+                + String.format(Locale.ROOT, "%06d", seq);
     }
 
     /**

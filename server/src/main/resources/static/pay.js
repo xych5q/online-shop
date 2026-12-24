@@ -17,7 +17,33 @@ const state = {
   order: null,
   channel: '',      /* 用户选的渠道，成功前可改 */
   phase: 'idle',    /* idle / paying / success / failed */
+  memberLevel: '',  /* 当前会员等级（GET /api/orders/my 顶层） */
+  firstOrder: false /* 本单是否该买家的第一笔订单（用于拆分新客首单立减） */
 };
+
+/* 优惠明细：优先按规则拆分（与后端 discountAmount / shippingFee 对账一致才拆），
+   对不上就只展示「优惠合计」，不编造明细 */
+function renderPricePanel(o) {
+  const b = J4.orderBreakdown(o, { memberLevel: state.memberLevel || 'REGULAR', firstOrder: state.firstOrder });
+  const cfg = J4.pricingConfig();
+  const lv = b.memberLevel || J4Enum.memberLevel('REGULAR');
+  const offTxt = lv.discount < 1 ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : `${lv.label} · 无折扣`;
+  const rows = [];
+  rows.push(`<div class="pb-row"><span>商品金额</span><b>${J4.fmtMoney(b.goodsAmount)}</b></div>`);
+  if (b.matched) {
+    if (b.memberDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>会员折扣（${J4.esc(offTxt)}）</span><b>−${J4.fmtMoney(b.memberDiscount)}</b></div>`);
+    if (b.firstOrderDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>新客首单立减</span><b>−${J4.fmtMoney(b.firstOrderDiscount)}</b></div>`);
+    rows.push(`<div class="pb-row"><span>运费（满 ${J4.fmtMoney(cfg.freeShippingThreshold)} 免运费）</span><b>${b.freeShipping ? '￥0.00（免运费）' : J4.fmtMoney(b.shippingFee)}</b></div>`);
+  } else {
+    if (b.backendDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>优惠合计</span><b>−${J4.fmtMoney(b.backendDiscount)}</b></div>`);
+    rows.push(`<div class="pb-row"><span>运费</span><b>${J4.fmtMoney(b.backendShipping)}</b></div>`);
+  }
+  rows.push(`<div class="pb-row pb-total"><span>应付</span><b>${J4.fmtMoney(o.totalAmount)}</b></div>`);
+  const note = !b.matched
+    ? '优惠按订单实付口径展示（订单接口未返回逐项明细时只显示合计）。'
+    : (b.firstOrderDiscount > 0 ? '已享新客首单立减，仅第一笔订单可享。' : '会员折扣与运费按当前会员等级展示。');
+  return `<div class="price-breakdown">${rows.join('')}<div class="pb-note">${J4.esc(note)}</div></div>`;
+}
 
 function badge(status) {
   const m = J4Enum.orderStatus(status);
@@ -34,6 +60,8 @@ function renderSummary() {
     return;
   }
   const payable = o.status === 'PENDING_PAYMENT';
+  const lv = J4Enum.memberLevel(state.memberLevel || (o.memberLevel || 'REGULAR'));
+  const offTxt = lv.discount < 1 ? `${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '原价（无折扣）';
   const lines = (o.items || []).map((it) => `
     <tr>
       <td class="col-name">${J4.esc(it.productName || ('商品 #' + it.productId))}</td>
@@ -41,24 +69,24 @@ function renderSummary() {
       <td class="col-qty">${J4.esc(it.quantity)}</td>
       <td class="col-subtotal">${J4.fmtMoney(Number(it.unitPrice) * Number(it.quantity))}</td>
     </tr>`).join('');
-  const extra = [];
-  if (o.shippingFee != null) extra.push(`<span class="kv-mini">运费 ${J4.fmtMoney(o.shippingFee)}</span>`);
-  if (o.discountAmount != null && Number(o.discountAmount) > 0) extra.push(`<span class="kv-mini">优惠 -${J4.fmtMoney(o.discountAmount)}</span>`);
   box.innerHTML = `
     <div class="pay-order-head">
       <span class="order-no">订单号 ${J4.esc(o.orderNo)}</span>
       ${badge(o.status)}
       <span class="order-time">${J4.fmtTime(o.createdAt)}</span>
     </div>
+    <div class="member-bar" style="margin:10px 0 12px;padding:8px 12px">
+      <span class="mem-badge mem-${J4.esc(lv.key.toLowerCase())}">${J4.esc(lv.label)}</span>
+      <span class="mem-item">会员折扣 <b>${J4.esc(offTxt)}</b></span>
+      <span class="mem-item">售后无忧期 <b>${lv.afterSaleDays} 天</b></span>
+      ${state.firstOrder ? `<span class="mem-tag">本单为首单，可享新客立减 ${J4.fmtMoney(J4.pricingConfig().firstOrderDiscount)}</span>` : ''}
+    </div>
     <table class="table cart-table">
       <thead><tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th></tr></thead>
       <tbody>${lines}</tbody>
     </table>
-    <div class="pay-total">
-      ${extra.join('')}
-      <span class="pay-total-amount">应付：<b>${J4.fmtMoney(o.totalAmount)}</b></span>
-    </div>
-    ${payable ? '' : `<div class="block-banner"><b>该订单当前不是「待支付」状态，不能发起支付。</b>支付成功后渠道固定、不可重复支付；如需查看订单请回订单页。</div>`}
+    ${renderPricePanel(o)}
+    ${payable ? '' : `<div class="block-banner" style="margin-top:12px"><b>该订单当前不是「待支付」状态，不能发起支付。</b>支付成功后渠道固定、不可重复支付；如需查看订单请回订单页。</div>`}
   `;
   $('#payAmount').textContent = J4.fmtMoney(o.totalAmount);
   if (!payable) $('#channelCard').style.display = 'none';
@@ -193,29 +221,43 @@ function renderFail(msg) {
 }
 
 /* ---------- 初始化 ---------- */
+/* 订单摘要没有单查接口：翻页拉 /api/orders/my 找到目标订单，同时带回会员等级；
+   首单 = 全部订单中下单时间最早的一笔（已取消订单也占位，与后端 firstOrder 口径一致） */
 async function findOrder(orderId) {
+  const all = [];
   let page = 1;
   let last = 1;
+  let memberLevel = 'REGULAR';
   do {
     const d = await J4.load('/api/orders/my?page=' + page);
-    const items = (d && d.items) || [];
-    if (orderId) {
-      const hit = items.find((o) => String(o.orderId) === String(orderId));
-      if (hit) return hit;
-    } else {
-      const hit = items.find((o) => o.status === 'PENDING_PAYMENT');
-      if (hit) return hit;
-    }
+    if (d && d.memberLevel) memberLevel = d.memberLevel;
+    ((d && d.items) || []).forEach((o) => all.push(o));
     last = (d && d.totalPages) || 1;
     page++;
   } while (page <= last && page <= 30);
-  return null;
+  let hit = null;
+  if (orderId) {
+    hit = all.find((o) => String(o.orderId) === String(orderId)) || null;
+  } else {
+    hit = all.find((o) => o.status === 'PENDING_PAYMENT') || null;
+  }
+  if (!hit) return null;
+  let earliest = hit;
+  all.forEach((o) => {
+    const a = new Date(o.createdAt).getTime();
+    const b = new Date(earliest.createdAt).getTime();
+    if (!Number.isNaN(a) && (Number.isNaN(b) || a < b)) earliest = o;
+  });
+  return { order: hit, memberLevel, firstOrder: String(earliest.orderId) === String(hit.orderId) };
 }
 
 async function init() {
   if (!J4.requireBuyer('/pay.html')) return;
   try {
-    state.order = await findOrder(J4.param('orderId'));
+    const found = await findOrder(J4.param('orderId'));
+    state.order = found ? found.order : null;
+    state.memberLevel = found ? found.memberLevel : 'REGULAR';
+    state.firstOrder = found ? found.firstOrder : false;
   } catch (e) {
     if (e.status === 401) {
       if (typeof clearBuyerSession === 'function') clearBuyerSession();

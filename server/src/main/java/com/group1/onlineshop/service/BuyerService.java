@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>FR-D1 / A.2.1-11 用户名 3–20 位，只允许字母、数字、下划线；<b>唯一性校验忽略大小写</b>，显示保留原样</li>
  *   <li>FR-D1 / A.2.1-6 密码 ≥8 位且至少含字母与数字（强度细则由本组自定），BCrypt 加盐哈希存储</li>
- *   <li>FR-D1 / A.2.1-3 联系电话必填、<b>不唯一</b>；A.2.1-7 无手机验证码</li>
+ *   <li>FR-D1 / A.2.1-3 联系电话必填；迭代 5 D5-1 起<b>手机号唯一</b>，作为 Agent+ 身份锚</li>
  *   <li>附三缓解措施：注册时手机号<b>二次确认输入</b>，不一致直接拒绝（低成本防填错，R-C）</li>
  *   <li>FR-D1 / A.2.1-4、A.2.1-5 默认交易地点选填、自由文本、只填一个、不参与任何交易校验</li>
  *   <li>FR-D2 / A.2.2 登录与退出；登录态凭证为 token，登录后刷新、退出即失效（沿用 Seller 的做法）</li>
@@ -71,7 +71,7 @@ public class BuyerService {
      *
      * @param username        用户名（3–20 位字母数字下划线，忽略大小写唯一）
      * @param password        密码（≥8 位且同时含字母与数字）
-     * @param phone           联系电话（必填，不唯一）
+     * @param phone           联系电话（必填，唯一；迭代 5 D5-1）
      * @param phoneConfirm    联系电话二次确认（附三缓解措施，必须与 phone 一致）
      * @param defaultLocation 默认交易地点（选填，自由文本，不参与交易校验）
      * @return {ok:true, buyer:{id,username,phone,defaultLocation,createdAt}}
@@ -101,8 +101,14 @@ public class BuyerService {
         if (tel.isEmpty()) {
             throw new BizException("联系电话不能为空");
         }
+        if (tel.length() > 20) {
+            throw new BizException("联系电话不能超过 20 个字符");
+        }
         if (!tel.equals(tel2)) {
             throw new BizException("两次输入的联系电话不一致");
+        }
+        if (buyerRepository.existsByPhone(tel)) {
+            throw new BizException("该手机号已注册");
         }
         if (location.length() > MAX_LOCATION) {
             throw new BizException("默认交易地点不能超过 200 字");

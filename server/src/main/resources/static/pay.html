@@ -4,18 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>支付 —— 好物排队购</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=20261216d">
 </head>
 <body>
 <div class="container">
   <div class="topbar">
     <div>
       <h1>好物排队购</h1>
-      <div class="sub">在线购物 · 迭代 4 支付升级（FR-P2 / 模拟支付，不存卡号）</div>
+      <div class="sub">在线购物 · 支付方式选择（模拟支付，不存卡号）</div>
     </div>
     <div class="topbar-links">
       <span id="topbarUser" class="topbar-user"></span>
-      <a href="/orders.html">我的订单</a>
     </div>
   </div>
 
@@ -35,7 +34,7 @@
         <label>卡号</label>
         <input type="text" id="cardNo" inputmode="numeric" autocomplete="off"
                placeholder="演示占位，任意输入即可，不会提交真实卡号" maxlength="23">
-        <div class="hint">本输入框仅作演示占位：页面不校验、不提交、不保存任何卡号（FR-P2）。</div>
+        <div class="hint">本输入框仅作演示占位：页面不校验、不提交、不保存任何卡号。</div>
       </div>
     </div>
     <div class="pay-ops" id="payOps">
@@ -60,10 +59,10 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/enums.js"></script>
-<script src="/mock-data.js"></script>
-<script src="/common.js"></script>
-<script src="/auth.js"></script>
-<script src="/pay.js"></script>
+<script src="/enums.js?v=20261216d"></script>
+<script src="/mock-data.js?v=20261216d"></script>
+<script src="/common.js?v=20261216d"></script>
+<script src="/auth.js?v=20261216d"></script>
+<script src="/pay.js?v=20261216d"></script>
 </body>
 </html>

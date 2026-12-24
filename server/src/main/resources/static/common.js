@@ -143,8 +143,74 @@ const J4 = (function () {
     return false;
   }
 
+  /* ---------- 个性化定价（展示口径，对齐后端 OrderPricingService / Money 四舍五入） ----------
+     仅用于结算页预估、支付页与订单页的优惠拆分展示；最终金额一律以订单接口返回为准。
+     规则：商品金额 → 会员折扣（只作用于商品金额）→ 新客首单立减 10（不超过折后商品金额）
+          → 运费按折前商品金额判定（满 100 免、未满 8）；实付 = 商品 − 会员折扣 − 首单 + 运费。
+     生日礼遇后端当前恒传 null（Buyer 无生日字段），前端不展示。 */
+  function pricingConfig() {
+    const e = (typeof J4Enum !== 'undefined' && J4Enum.pricing) || {};
+    return {
+      freeShippingThreshold: Number(e.freeShippingThreshold != null ? e.freeShippingThreshold : 100),
+      shippingFee: Number(e.shippingFee != null ? e.shippingFee : 8),
+      firstOrderDiscount: Number(e.firstOrderDiscount != null ? e.firstOrderDiscount : 10),
+    };
+  }
+
+  function toCents(v) { return Math.round(Number(v || 0) * 100); }
+  function fromCents(c) { return Math.round(c) / 100; }
+
+  /* 商品金额：订单/结算明细逐行 单价 × 数量 求和（按分计算，避免浮点误差） */
+  function itemsGoodsAmount(items) {
+    let c = 0;
+    (items || []).forEach((it) => {
+      c += toCents(it.unitPrice) * Math.round(Number(it.quantity || 0));
+    });
+    return fromCents(c);
+  }
+
+  /* 按规则计算金额明细：opts = { memberLevel, firstOrder } */
+  function quotePricing(goodsAmount, opts) {
+    const o = opts || {};
+    const cfg = pricingConfig();
+    const goodsC = toCents(goodsAmount);
+    const lv = (typeof J4Enum !== 'undefined') ? J4Enum.memberLevel(o.memberLevel || 'REGULAR') : { discount: 1, label: '普通客户' };
+    const rate = Number(lv.discount) || 1;
+    /* 后端：goods.multiply(rate) 先四舍五入到分，再相减得会员折扣 */
+    const afterMemberC = rate >= 1 ? goodsC : Math.round(goodsC * rate);
+    const memberDiscountC = goodsC - afterMemberC;
+    const firstC = o.firstOrder ? Math.min(toCents(cfg.firstOrderDiscount), afterMemberC) : 0;
+    const shippingC = goodsC >= toCents(cfg.freeShippingThreshold) ? 0 : toCents(cfg.shippingFee);
+    const totalDiscountC = memberDiscountC + firstC;
+    const payableC = afterMemberC - firstC + shippingC;
+    return {
+      goodsAmount: fromCents(goodsC),
+      memberDiscount: fromCents(memberDiscountC),
+      firstOrderDiscount: fromCents(firstC),
+      shippingFee: fromCents(shippingC),
+      totalDiscount: fromCents(totalDiscountC),
+      payable: fromCents(payableC),
+      freeShipping: shippingC === 0,
+      memberLevel: lv,
+      firstOrder: !!o.firstOrder,
+    };
+  }
+
+  /* 订单行优惠拆分：先按当前会员等级/是否首单推算，再与后端 discountAmount、shippingFee 对账；
+     对不上（例如下单时等级与现在不同、历史数据）则 matched=false，调用方退化为只显示「优惠合计」。 */
+  function orderBreakdown(order, opts) {
+    const goods = itemsGoodsAmount((order && order.items) || []);
+    const q = quotePricing(goods, opts);
+    const d = Number(order && order.discountAmount != null ? order.discountAmount : 0);
+    const s = Number(order && order.shippingFee != null ? order.shippingFee : q.shippingFee);
+    const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+    const matched = near(q.totalDiscount, d) && near(q.shippingFee, s);
+    return Object.assign({ matched, goodsAmount: goods, backendDiscount: d, backendShipping: s }, q);
+  }
+
   return {
     esc, fmtPrice, fmtMoney, fmtTime, daysBetween, toast,
     api, load, submit, requireBuyer, param, mockActive: mockActiveNow,
+    pricingConfig, itemsGoodsAmount, quotePricing, orderBreakdown,
   };
 })();
