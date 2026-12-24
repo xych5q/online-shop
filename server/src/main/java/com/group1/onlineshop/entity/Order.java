@@ -233,11 +233,50 @@ public class Order {
     /** A3：商家发货，写运单信息并发 OrderShippedEvent，交由独立事务创建/推进配送。 */
     public void ship(Carrier carrier, TrackingNo trackingNo) {
         requireStatus(Status.PREPARED, "仅备货完成订单可发货");
+        if (!hasValidShippingAddress()) {
+            throw new OrderStateException("订单缺少有效收货地址，请先补全后再发货");
+        }
         if (carrier == null || trackingNo == null) {
             throw new OrderStateException("发货必须选快递公司并录运单号");
         }
         status = Status.SHIPPING;
         domainEvents.add(new OrderShippedEvent(id, carrier, trackingNo));
+    }
+
+    /** 迭代 5 D5-2：发货前可修改收货地址（PLACED ~ PREPARED），发货后锁定。 */
+    public boolean isShippingAddressEditable() {
+        return CUSTOMER_CANCELLABLE.contains(status);
+    }
+
+    /** 发货前必须已有有效收货地址；省份/城市可空，兼容 ACP 的单字段 shipping_address.address。 */
+    public boolean hasValidShippingAddress() {
+        return hasText(receiverName) && hasText(receiverPhone) && hasText(receiverDetail);
+    }
+
+    /**
+     * 迭代 5 D5-2：补填/修改本订单的收货地址快照。
+     *
+     * <p>只改订单自身快照，不写地址簿、不改默认地址；原地址快照仍可被订单展示。
+     * 状态规则由本聚合统一守住：发货后（含 COMPLETED/CANCELLED）不可修改。
+     */
+    public void updateShippingAddress(String receiverName, String receiverPhone,
+                                      String receiverProvince, String receiverCity, String receiverDetail) {
+        if (!isShippingAddressEditable()) {
+            throw new OrderStateException("订单已发货或已结束，收货地址不可修改");
+        }
+        String rec = requireAddressText(receiverName, "收货人", 80);
+        String tel = requireAddressText(receiverPhone, "联系电话", 40);
+        if (!tel.matches("\\d{11}")) {
+            throw new OrderStateException("手机号必须是 11 位数字");
+        }
+        String province = optionalAddressText(receiverProvince, "省份", 60);
+        String city = optionalAddressText(receiverCity, "城市", 60);
+        String detail = requireAddressText(receiverDetail, "详细地址", 240);
+        this.receiverName = rec;
+        this.receiverPhone = tel;
+        this.receiverProvince = province;
+        this.receiverCity = city;
+        this.receiverDetail = detail;
     }
 
     /** R1：客户确认收货，仅 SHIPPING 且本人订单；不要求物流已签收。 */
@@ -289,5 +328,28 @@ public class Order {
         if (status != expected) {
             throw new OrderStateException(message + "，当前状态：" + status);
         }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static String requireAddressText(String value, String label, int maxLength) {
+        String text = value == null ? "" : value.trim();
+        if (text.isEmpty()) {
+            throw new OrderStateException(label + "不能为空");
+        }
+        if (text.length() > maxLength) {
+            throw new OrderStateException(label + "不能超过 " + maxLength + " 个字");
+        }
+        return text;
+    }
+
+    private static String optionalAddressText(String value, String label, int maxLength) {
+        String text = value == null ? "" : value.trim();
+        if (text.length() > maxLength) {
+            throw new OrderStateException(label + "不能超过 " + maxLength + " 个字");
+        }
+        return text.isEmpty() ? null : text;
     }
 }

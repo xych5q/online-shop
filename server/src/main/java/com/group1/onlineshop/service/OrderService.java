@@ -322,6 +322,73 @@ public class OrderService {
         return Map.of("ok", true, "orderId", order.getId(), "status", order.getStatus().name());
     }
 
+    // ---------------------------------------------------------------- D5-2 收货地址补填/修改
+
+    /**
+     * 迭代 5 D5-2：买家在发货前补填/修改订单收货地址。
+     *
+     * <p>source 三选一：
+     * <ul>
+     *   <li>{@code addressId}：从买家自己的地址簿复制快照（不写地址簿、不改默认）；</li>
+     *   <li>Web 表单：{@code receiver,phone,province,city,detail}（省市可为空）；</li>
+     *   <li>ACP 旧桥接：{@code recipient,phone,address}（detail=address，省市空）。</li>
+     * </ul>
+     * 状态由 Order 聚合守住：发货后/结束后不可改；只改订单快照。
+     */
+    @Transactional
+    public Map<String, Object> updateShippingAddress(String token, long orderId, Map<String, Object> body) {
+        Buyer buyer = buyerService.requireAuth(token);
+        Order order = requireOrder(orderId);
+        requireBuyerOwner(order, buyer.getId());
+        if (body == null) {
+            throw new BizException("请填写收货地址");
+        }
+        if (!order.isShippingAddressEditable()) {
+            throw new BizException("订单已发货或订单已结束，收货地址不可修改");
+        }
+
+        Object rawAddressId = body.get("addressId");
+        String addressId = rawAddressId == null ? "" : rawAddressId.toString().trim();
+        if (!addressId.isEmpty()) {
+            long id;
+            try {
+                id = Long.parseLong(addressId);
+            } catch (NumberFormatException e) {
+                throw new BizException("地址编号格式错误");
+            }
+            Address snapshot = addressBookService.requireSnapshot(buyer, id);
+            order.updateShippingAddress(snapshot.receiver(), snapshot.phone(),
+                    snapshot.province(), snapshot.city(), snapshot.detail());
+        } else {
+            String receiver = firstText(body, "receiver", "receiverName", "recipient");
+            String phone = firstText(body, "phone", "receiverPhone");
+            String province = firstText(body, "province", "receiverProvince");
+            String city = firstText(body, "city", "receiverCity");
+            String detail = firstText(body, "detail", "receiverDetail", "address");
+            if (receiver.isEmpty() && phone.isEmpty() && detail.isEmpty()) {
+                throw new BizException("请填写收货地址");
+            }
+            order.updateShippingAddress(receiver, phone, province, city, detail);
+        }
+        orderRepository.save(order);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("orderId", order.getId());
+        result.put("shippingAddress", shippingAddress(order));
+        result.put("addressEditable", order.isShippingAddressEditable());
+        return result;
+    }
+
+    /**
+     * 迭代 5 D5-2：供 ACP Checkout（W5-2）在订单创建后落库单字段 shipping_address。
+     * 不新增 ACP 端点；收件人/手机号/地址非空校验与发货前状态锁定由 Order 聚合执行。
+     */
+    @Transactional
+    public void applyShippingAddress(Order order, String recipient, String phone, String address) {
+        order.updateShippingAddress(recipient, phone, null, null, address);
+        orderRepository.save(order);
+    }
+
     // ---------------------------------------------------------------- 商家侧
 
     /** 商家订单列表：每页 10、下单时间倒序（P5），可选状态筛选。 */
@@ -661,6 +728,8 @@ public class OrderService {
             row.put("memberLevel", memberLevelByBuyer.get(order.getBuyerId()));
             row.put("createdAt", order.getCreatedAt().toString());
             row.put("completedAt", completedAt(order));
+            row.put("shippingAddress", shippingAddress(order));
+            row.put("addressEditable", order.isShippingAddressEditable());
             row.put("items", detail);
             return row;
         }).collect(Collectors.toList());
@@ -690,6 +759,29 @@ public class OrderService {
                 .orElse(order.getCreatedAt().toString());
     }
 
+    /** 迭代 5 D5-2：订单收货地址快照；无有效地址时返回 null（前端显示“未填写收货地址”）。 */
+    private Map<String, Object> shippingAddress(Order order) {
+        if (!order.hasValidShippingAddress()) {
+            return null;
+        }
+        Map<String, Object> address = new LinkedHashMap<>();
+        address.put("receiver", order.getReceiverName());
+        address.put("phone", order.getReceiverPhone());
+        address.put("province", order.getReceiverProvince());
+        address.put("city", order.getReceiverCity());
+        address.put("detail", order.getReceiverDetail());
+        address.put("fullText", shippingAddressText(order));
+        return address;
+    }
+
+    private String shippingAddressText(Order order) {
+        String province = order.getReceiverProvince() == null ? "" : order.getReceiverProvince();
+        String city = order.getReceiverCity() == null ? "" : order.getReceiverCity();
+        String detail = order.getReceiverDetail() == null ? "" : order.getReceiverDetail();
+        return province + city + detail + "（" + order.getReceiverName()
+                + " " + order.getReceiverPhone() + "）";
+    }
+
     /** 页码从 1 起、越界取末页（SRS §5 分页口径） */
     private int clampPage(int page, long total) {
         int last = (int) Math.max(1, (total + 9) / 10);
@@ -710,5 +802,15 @@ public class OrderService {
 
     private Integer toInt(Object value) {
         return value instanceof Number number ? number.intValue() : null;
+    }
+
+    private String firstText(Map<String, Object> body, String... keys) {
+        for (String key : keys) {
+            Object value = body.get(key);
+            if (value != null && !value.toString().trim().isEmpty()) {
+                return value.toString().trim();
+            }
+        }
+        return "";
     }
 }

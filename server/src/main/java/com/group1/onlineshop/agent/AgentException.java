@@ -28,6 +28,23 @@ public class AgentException extends RuntimeException {
                 "INVALID_PARAMS", message, param);
     }
 
+    /** 404 资源不存在：code 传 {@code CART_NOT_FOUND} / {@code PRODUCT_NOT_FOUND} / {@code SESSION_NOT_FOUND}。 */
+    public static AgentException notFound(String code, String message, String param) {
+        return new AgentException(HttpStatus.NOT_FOUND, "invalid_request", code, message, param);
+    }
+
+    /** 409 库存不足。 */
+    public static AgentException stockNotEnough(String message, String param) {
+        return new AgentException(HttpStatus.CONFLICT, "invalid_request",
+                "STOCK_NOT_ENOUGH", message, param);
+    }
+
+    /** 500 服务器内部错误。 */
+    public static AgentException internal(String message) {
+        return new AgentException(HttpStatus.INTERNAL_SERVER_ERROR, "processing_error",
+                "INTERNAL_ERROR", message, null);
+    }
+
     public HttpStatus getStatus() {
         return status;
     }
