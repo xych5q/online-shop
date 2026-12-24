@@ -22,14 +22,14 @@ import java.util.Map;
 /**
  * Agent+ 阶段 4 商家智能体（J5-2）服务。
  *
- * <p>流程：参数校验（T15）→ 语料检索 → 调用 DeepSeek（国产大模型，硬要求）→ 组装回答。
+ * <p>流程：参数校验（T15）→ 语料检索 → 调用智谱 GLM（国产大模型，硬要求）→ 组装回答。
  * 服务端<b>无状态</b>（T16）：不持久化历史，多轮由平台把历史放进 {@code context.history} 传入。
  *
  * <p>口径（设计文档 6.2 + 附录 B）：
  * <ul>
  *   <li>{@code session_id}、{@code question} 必填，缺返 {@code 400 INVALID_PARAMS}（T15）；</li>
  *   <li>{@code products} 无关联商品时返回空数组 {@code []}，不省略字段（T15）；</li>
- *   <li>必须实际接入国产大模型（DeepSeek），纯规则/检索不能通过验收；</li>
+ *   <li>必须实际接入国产大模型（智谱 GLM），纯规则/检索不能通过验收；</li>
  *   <li>模型与降级（T14）：单次调用超时 ≤10 秒，超时或不可用返回「暂时无法回答，请稍后重试」明确提示，
  *       不用规则模板拼答案冒充模型回答；降级回答不作验收证据；</li>
  *   <li>资料没写的内容，明确说明无法确认，不编造规格或承诺。</li>
@@ -51,10 +51,10 @@ public class AgentChatService {
 
     public AgentChatService(AgentCorpusService corpusService,
                             ObjectMapper objectMapper,
-                            @Value("${app.agent.deepseek-api-key:}") String apiKey,
-                            @Value("${app.agent.deepseek-base-url:https://api.deepseek.com}") String baseUrl,
-                            @Value("${app.agent.deepseek-model:deepseek-chat}") String model,
-                            @Value("${app.agent.deepseek-timeout-seconds:10}") int timeoutSeconds) {
+                            @Value("${app.agent.zhipu-api-key:}") String apiKey,
+                            @Value("${app.agent.zhipu-base-url:https://open.bigmodel.cn/api/paas/v4}") String baseUrl,
+                            @Value("${app.agent.zhipu-model:glm-4.7-flash}") String model,
+                            @Value("${app.agent.zhipu-timeout-seconds:10}") int timeoutSeconds) {
         this.corpusService = corpusService;
         this.objectMapper = objectMapper;
         this.apiKey = apiKey;
@@ -75,7 +75,7 @@ public class AgentChatService {
             throw AgentException.invalidParams("question 缺失", "$.question");
         }
 
-        // 语料检索：命中则作为 DeepSeek 上下文注入
+        // 语料检索：命中则作为 GLM 上下文注入
         List<AgentCorpus.CorpusEntry> corpus = corpusService.search(request.question());
         List<String> products = new ArrayList<>();
         for (AgentCorpus.CorpusEntry entry : corpus) {
@@ -88,15 +88,15 @@ public class AgentChatService {
             }
         }
 
-        // 调用 DeepSeek
-        String answer = callDeepSeek(request, corpus);
+        // 调用智谱 GLM
+        String answer = callModel(request, corpus);
         return new ChatResponse(answer, products);
     }
 
-    /** 调用 DeepSeek；失败 / 超时返回明确降级提示（T14）。 */
-    private String callDeepSeek(ChatRequest request, List<AgentCorpus.CorpusEntry> corpus) {
+    /** 调用智谱 GLM；失败 / 超时返回明确降级提示（T14）。 */
+    private String callModel(ChatRequest request, List<AgentCorpus.CorpusEntry> corpus) {
         if (apiKey == null || apiKey.isBlank()) {
-            log.warn("DEEPSEEK_API_KEY 未配置，无法调用大模型");
+            log.warn("ZHIPU_API_KEY 未配置，无法调用大模型");
             return UNAVAILABLE;
         }
         try {
@@ -122,7 +122,7 @@ public class AgentChatService {
             HttpResponse<String> response = httpClient.send(httpRequest,
                     HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                log.warn("DeepSeek 返回非 200：{}", response.statusCode());
+                log.warn("智谱 GLM 返回非 200：{}", response.statusCode());
                 return UNAVAILABLE;
             }
             JsonNode root = objectMapper.readTree(response.body());
@@ -138,7 +138,7 @@ public class AgentChatService {
             }
             return UNAVAILABLE;
         } catch (Exception e) {
-            log.warn("DeepSeek 调用失败：{}", e.getMessage());
+            log.warn("智谱 GLM 调用失败：{}", e.getMessage());
             return UNAVAILABLE;
         }
     }

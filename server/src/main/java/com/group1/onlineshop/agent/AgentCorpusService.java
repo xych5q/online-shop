@@ -19,7 +19,7 @@ import java.util.Locale;
  * Agent+ 阶段 4（J5-2）语料加载与检索。
  *
  * <p>启动时扫描 classpath {@code agent-corpus/*.json}，把三类语料（定制 / 售后 / 规格）
- * 装入内存；{@link AgentChatService} 据此做关键词检索，命中后作为 DeepSeek 的上下文注入，
+ * 装入内存；{@link AgentChatService} 据此做关键词检索，命中后作为智谱 GLM 的上下文注入，
  * 保证回答真实、不编造商品没有的规格或承诺。
  *
  * <p>语料由董嘉润（D5-3：定制、售后）与林初俊（L5-4：规格细节）提供，文件放到
