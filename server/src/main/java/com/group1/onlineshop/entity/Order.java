@@ -140,6 +140,14 @@ public class Order {
     @Column(precision = 10, scale = 2)
     private BigDecimal discountAmount;
 
+    /**
+     * 智能体结算会话 id（迭代 5 · Agent+ 阶段 3，T13）：来源天然区分，null 即 Web 订单，
+     * 非空即智能体订单，管理页可按此筛选。不另加「来源」字段。
+     * nullable 保证旧库 ddl-auto=update 原地加列时已有行填 null，不清库。
+     */
+    @Column(length = 64, unique = true)
+    private String checkoutSessionId;
+
     // 订单实付口径（SRS 4.4）：实付总额 = 商品金额 + shippingFee − discountAmount，存于 totalAmount。
     // 运费不参与售后退款（FR-A4、C26）。旧单两字段为 null 时按 0 处理，实付即商品金额。
 
