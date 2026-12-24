@@ -46,6 +46,19 @@ app:
     dir: ./data/uploads
   history:
     page-size: 10
+  # Agent+ 接口横切配置（C5-1）
+  agent:
+    # 四接口共用一把 key，通过环境变量 AGENT_API_KEY 注入，不写入代码库
+    api-key: ${AGENT_API_KEY:}
+    api-version: 2026-11-19
+    # 公网 Base URL，留空则发现文档按请求 Host 与 X-Forwarded-Proto 自动推断
+    base-url: ${AGENT_BASE_URL:}
+    # 阶段 4 商家智能体：DeepSeek 接入配置（J5-2）
+    # key 从环境变量 DEEPSEEK_API_KEY 注入，不写入代码库；超时 10 秒（T14）
+    deepseek-api-key: ${DEEPSEEK_API_KEY:}
+    deepseek-base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    deepseek-model: ${DEEPSEEK_MODEL:deepseek-chat}
+    deepseek-timeout-seconds: ${DEEPSEEK_TIMEOUT_SECONDS:10}
 
 logging:
   level:
