@@ -53,12 +53,12 @@ app:
     api-version: 2026-11-19
     # 公网 Base URL，留空则发现文档按请求 Host 与 X-Forwarded-Proto 自动推断
     base-url: ${AGENT_BASE_URL:}
-    # 阶段 4 商家智能体：DeepSeek 接入配置（J5-2）
-    # key 从环境变量 DEEPSEEK_API_KEY 注入，不写入代码库；超时 10 秒（T14）
-    deepseek-api-key: ${DEEPSEEK_API_KEY:}
-    deepseek-base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
-    deepseek-model: ${DEEPSEEK_MODEL:deepseek-chat}
-    deepseek-timeout-seconds: ${DEEPSEEK_TIMEOUT_SECONDS:10}
+    # 阶段 4 商家智能体：智谱 GLM 接入配置（J5-2）
+    # key 从环境变量 ZHIPU_API_KEY 注入，不写入代码库；超时 10 秒（T14）
+    zhipu-api-key: ${ZHIPU_API_KEY:}
+    zhipu-base-url: ${ZHIPU_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
+    zhipu-model: ${ZHIPU_MODEL:glm-4.7-flash}
+    zhipu-timeout-seconds: ${ZHIPU_TIMEOUT_SECONDS:10}
 
 logging:
   level:
