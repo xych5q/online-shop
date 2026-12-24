@@ -42,6 +42,10 @@ app:
     api-key: ${AGENT_API_KEY:}
     api-version: 2026-11-19
     base-url: ${AGENT_BASE_URL:}
+    zhipu-api-key: ${ZHIPU_API_KEY:}
+    zhipu-base-url: ${ZHIPU_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
+    zhipu-model: ${ZHIPU_MODEL:glm-4.7-flash}
+    zhipu-timeout-seconds: ${ZHIPU_TIMEOUT_SECONDS:10}
 
 logging:
   level:
