@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>好物排队购 —— 我的订单</title>
-<link rel="stylesheet" href="/style.css?v=20261216d">
+<link rel="stylesheet" href="/style.css?v=20261224a">
 </head>
 <body>
 <div class="container">
@@ -43,11 +43,49 @@
   </div>
 </div>
 
+<!-- 迭代 5 D5-2：订单收货地址（只改本笔订单快照，不写地址簿；发货后锁定） -->
+<div class="modal-mask" id="addressMask">
+  <div class="modal">
+    <button type="button" class="close-x" data-close="addressMask">×</button>
+    <h3 id="addressTitle">填写收货地址</h3>
+    <div class="form" id="addressForm">
+      <div class="hint" id="addressFor"></div>
+      <div>
+        <label>收货人<span class="req">*</span></label>
+        <input type="text" id="addrReceiver" maxlength="80" placeholder="请输入收货人姓名">
+      </div>
+      <div>
+        <label>联系电话<span class="req">*</span></label>
+        <input type="text" id="addrPhone" maxlength="11" placeholder="11 位手机号" inputmode="numeric">
+      </div>
+      <div class="addr-row">
+        <div>
+          <label>省（选填）</label>
+          <input type="text" id="addrProvince" maxlength="60" placeholder="如 浙江省">
+        </div>
+        <div>
+          <label>市（选填）</label>
+          <input type="text" id="addrCity" maxlength="60" placeholder="如 杭州市">
+        </div>
+      </div>
+      <div>
+        <label>详细地址<span class="req">*</span></label>
+        <textarea id="addrDetail" maxlength="240" placeholder="街道、门牌号等详细地址"></textarea>
+      </div>
+      <div class="error" id="addrError"></div>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary" id="addrSave">保存收货地址</button>
+        <button type="button" class="btn btn-ghost" data-close="addressMask">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <script src="/enums.js?v=20261216d"></script>
 <script src="/mock-data.js?v=20261216d"></script>
 <script src="/common.js?v=20261216d"></script>
 <script src="/auth.js?v=20261216d"></script>
-<script src="/orders.js?v=20261216d"></script>
+<script src="/orders.js?v=20261224a"></script>
 </body>
 </html>
