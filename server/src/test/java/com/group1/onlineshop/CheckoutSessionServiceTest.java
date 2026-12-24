@@ -1,12 +1,12 @@
 package com.group1.onlineshop;
 
+import com.group1.onlineshop.agent.AgentException;
 import com.group1.onlineshop.domain.port.AgentBuyerPort;
 import com.group1.onlineshop.domain.port.AgentInventoryPort;
 import com.group1.onlineshop.domain.port.AgentProductPort;
 import com.group1.onlineshop.entity.CheckoutSession;
 import com.group1.onlineshop.entity.CheckoutSessionItem;
 import com.group1.onlineshop.entity.Order;
-import com.group1.onlineshop.exception.AgentException;
 import com.group1.onlineshop.repository.CheckoutSessionItemRepository;
 import com.group1.onlineshop.repository.CheckoutSessionRepository;
 import com.group1.onlineshop.repository.OrderItemRepository;
@@ -127,8 +127,8 @@ class CheckoutSessionServiceTest {
                         new BigDecimal("89.00"), false));
         Map<String, Object> body = Map.of("line_items", List.of(Map.of("id", "P-1002", "quantity", 1)));
         AgentException ex = assertThrows(AgentException.class, () -> sessionService.create(body, BASE));
-        assertEquals("INVALID_PARAMS", ex.code());
-        assertEquals("$.line_items[0].id", ex.param());
+        assertEquals("INVALID_PARAMS", ex.toResponse().code());
+        assertEquals("$.line_items[0].id", ex.toResponse().param());
     }
 
     @Test
@@ -137,7 +137,7 @@ class CheckoutSessionServiceTest {
         session.setBuyerPhone(null);
         AgentException ex = assertThrows(AgentException.class,
                 () -> completionService.complete("cs_test_001", Map.of(), "k1", BASE));
-        assertEquals("$.buyer.phone", ex.param());
+        assertEquals("$.buyer.phone", ex.toResponse().param());
     }
 
     @Test
@@ -199,8 +199,8 @@ class CheckoutSessionServiceTest {
         when(sessionRepository.findById("cs_test_001")).thenReturn(Optional.of(session));
         AgentException ex = assertThrows(AgentException.class,
                 () -> completionService.cancel("cs_test_001", BASE));
-        assertEquals("SESSION_NOT_CANCELABLE", ex.code());
-        assertEquals(405, ex.status());
+        assertEquals("SESSION_NOT_CANCELABLE", ex.toResponse().code());
+        assertEquals(405, ex.getStatus().value());
     }
 
     @Test

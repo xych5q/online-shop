@@ -1,9 +1,9 @@
 package com.group1.onlineshop.service;
 
+import com.group1.onlineshop.agent.AgentException;
 import com.group1.onlineshop.domain.port.AgentProductPort;
 import com.group1.onlineshop.entity.CheckoutSession;
 import com.group1.onlineshop.entity.CheckoutSessionItem;
-import com.group1.onlineshop.exception.AgentException;
 import com.group1.onlineshop.repository.CheckoutSessionItemRepository;
 import com.group1.onlineshop.repository.CheckoutSessionRepository;
 import lombok.RequiredArgsConstructor;
@@ -80,7 +80,7 @@ public class CheckoutSessionService {
     /** 会话不存在统一 404 SESSION_NOT_FOUND。 */
     public CheckoutSession requireSession(String id) {
         return sessionRepository.findById(id)
-                .orElseThrow(() -> new AgentException(404, "invalid_request",
+                .orElseThrow(() -> AgentException.notFound(
                         "SESSION_NOT_FOUND", "结算会话不存在：" + id, "$.path.id"));
     }
 
@@ -177,7 +177,7 @@ public class CheckoutSessionService {
         for (Map.Entry<String, Integer> e : merged.entrySet()) {
             AgentProductPort.ProductSnapshot snap = agentProductPort.resolve(e.getKey());
             if (!snap.onSale()) {
-                throw new AgentException(400, "invalid_request", "INVALID_PARAMS",
+                throw AgentException.invalidParams(
                         "商品「" + snap.name() + "」已下架，不可结算", "$.line_items[" + idx + "].id");
             }
             lines.add(new ResolvedLine(e.getKey(), snap, e.getValue()));

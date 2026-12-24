@@ -1,5 +1,7 @@
 package com.group1.onlineshop.controller;
 
+import com.group1.onlineshop.agent.AgentException;
+import com.group1.onlineshop.exception.StockNotEnoughException;
 import com.group1.onlineshop.service.CheckoutCompletionService;
 import com.group1.onlineshop.service.CheckoutSessionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +30,8 @@ import java.util.Map;
  *
  * <p>鉴权（Bearer）、API-Version、Idempotency-Key、商户级幂等缓存与
  * {@code Idempotent-Replayed} 头为陈星宇 C5-1 横切中间件职责，本控制器不重复实现。
- * 错误对象由 {@link com.group1.onlineshop.exception.AgentExceptionHandler} 按 ACP 协议输出。
+ * 错误对象由 C5-1 的 {@link com.group1.onlineshop.agent.AgentExceptionHandler} 按 ACP 协议输出，
+ * 本控制器只在事务边界外把 L5-3 的 {@link StockNotEnoughException} 映射为 {@link AgentException}。
  */
 @RestController
 @RequiredArgsConstructor
@@ -66,8 +69,13 @@ public class CheckoutSessionController {
             @RequestBody(required = false) Map<String, Object> body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest request) {
-        CheckoutCompletionService.CompleteResult result =
-                completionService.complete(id, body, idempotencyKey, baseUrl(request));
+        CheckoutCompletionService.CompleteResult result;
+        try {
+            result = completionService.complete(id, body, idempotencyKey, baseUrl(request));
+        } catch (StockNotEnoughException e) {
+            // L5-3 原子扣减异常在事务边界外映射成 ACP 错误对象（契约 §3），不动全局异常处理器
+            throw mapStockException(e);
+        }
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status());
         if (result.replayed()) {
             builder.header("Idempotent-Replayed", "true");
@@ -79,6 +87,15 @@ public class CheckoutSessionController {
     @PostMapping("/checkout_sessions/{id}/cancel")
     public Map<String, Object> cancel(@PathVariable String id, HttpServletRequest request) {
         return completionService.cancel(id, baseUrl(request));
+    }
+
+    /** L5-3 库存直扣失败 → ACP 404 PRODUCT_NOT_FOUND / 409 STOCK_NOT_ENOUGH，param 指向原始 line_items 下标。 */
+    private AgentException mapStockException(StockNotEnoughException e) {
+        boolean productNotFound = StockNotEnoughException.CODE_PRODUCT_NOT_FOUND.equals(e.getCode());
+        String param = "$.line_items[" + e.getLineIndex() + "]." + (productNotFound ? "id" : "quantity");
+        return productNotFound
+                ? AgentException.notFound(e.getCode(), e.getMessage(), param)
+                : AgentException.stockNotEnough(e.getMessage(), param);
     }
 
     private String baseUrl(HttpServletRequest request) {

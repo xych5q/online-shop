@@ -1,5 +1,6 @@
 package com.group1.onlineshop.service;
 
+import com.group1.onlineshop.agent.AgentException;
 import com.group1.onlineshop.domain.port.AgentBuyerPort;
 import com.group1.onlineshop.domain.port.AgentInventoryPort;
 import com.group1.onlineshop.domain.port.StockLine;
@@ -7,12 +8,12 @@ import com.group1.onlineshop.entity.CheckoutSession;
 import com.group1.onlineshop.entity.CheckoutSessionItem;
 import com.group1.onlineshop.entity.Order;
 import com.group1.onlineshop.entity.OrderItem;
-import com.group1.onlineshop.exception.AgentException;
 import com.group1.onlineshop.repository.CheckoutSessionItemRepository;
 import com.group1.onlineshop.repository.CheckoutSessionRepository;
 import com.group1.onlineshop.repository.OrderItemRepository;
 import com.group1.onlineshop.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -133,7 +134,7 @@ public class CheckoutCompletionService {
     public Map<String, Object> cancel(String id, String baseUrl) {
         CheckoutSession session = sessionService.requireSession(id);
         if (session.getStatus() != CheckoutSession.Status.IN_PROGRESS) {
-            throw new AgentException(405, "invalid_request", "SESSION_NOT_CANCELABLE",
+            throw new AgentException(HttpStatus.METHOD_NOT_ALLOWED, "invalid_request", "SESSION_NOT_CANCELABLE",
                     "结算会话不可取消：" + session.getStatus(), "$.path.id");
         }
         session.markCanceled();
@@ -146,12 +147,11 @@ public class CheckoutCompletionService {
     /** 终态会话：同 key 重放返回原响应（200 + replayed）；换 key 返回 409 ORDER_ALREADY_EXISTS 带原订单。 */
     private CompleteResult replayOrConflict(CheckoutSession session, String idempotencyKey, String baseUrl) {
         if (session.getStatus() != CheckoutSession.Status.COMPLETED || session.getCompletedOrderId() == null) {
-            throw new AgentException(405, "invalid_request", "SESSION_NOT_CANCELABLE",
+            throw new AgentException(HttpStatus.METHOD_NOT_ALLOWED, "invalid_request", "SESSION_NOT_CANCELABLE",
                     "结算会话已取消，不可完成", "$.path.id");
         }
         Order order = orderRepository.findById(session.getCompletedOrderId())
-                .orElseThrow(() -> new AgentException(500, "processing_error", "INTERNAL_ERROR",
-                        "原订单不存在", null));
+                .orElseThrow(() -> AgentException.internal("原订单不存在"));
         List<CheckoutSessionItem> items = itemRepository.findAllBySessionIdOrderByIdAsc(session.getId());
         Map<String, Object> body = completeBody(session, items, order, baseUrl);
         boolean sameKey = idempotencyKey != null && idempotencyKey.equals(session.getCompletedIdempotencyKey());
