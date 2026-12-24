@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "app.agent.api-key=test-key",
         "app.agent.api-version=2026-11-19",
-        "app.agent.base-url=https://shop.example.com"
+        "app.agent.image-base-url=https://cdn.example.com/uploads"
 })
 @AutoConfigureMockMvc
 class AgentFeedApiTest {
@@ -107,8 +107,8 @@ class AgentFeedApiTest {
                 .andExpect(jsonPath("$.products[0].description").value(containsString("316不锈钢")))
                 .andExpect(jsonPath("$.products[0].description").value(containsString("保温12小时")))
                 .andExpect(jsonPath("$.products[0].images.length()").value(2))
-                .andExpect(jsonPath("$.products[0].images[0]").value("https://shop.example.com/uploads/a.png"))
-                .andExpect(jsonPath("$.products[0].images[1]").value("https://shop.example.com/uploads/b.png"))
+                .andExpect(jsonPath("$.products[0].images[0]").value("https://cdn.example.com/uploads/a.png"))
+                .andExpect(jsonPath("$.products[0].images[1]").value("https://cdn.example.com/uploads/b.png"))
                 .andExpect(jsonPath("$.products[0].attributes").isMap())
                 .andExpect(jsonPath("$.products[0].created_at").value(endsWith("Z")))
                 .andExpect(jsonPath("$.products[0].updated_at").value(endsWith("Z")));
@@ -194,7 +194,7 @@ class AgentFeedApiTest {
         mockMvc.perform(get("/api/agent/feed").header("Authorization", AUTH).header("API-Version", VERSION))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products[0].images.length()").value(1))
-                .andExpect(jsonPath("$.products[0].images[0]").value("https://shop.example.com/uploads/legacy.png"));
+                .andExpect(jsonPath("$.products[0].images[0]").value("https://cdn.example.com/uploads/legacy.png"));
     }
 
     // ---------- 辅助 ----------

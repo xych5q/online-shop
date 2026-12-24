@@ -7,6 +7,7 @@ import com.group1.onlineshop.repository.CategoryRepository;
 import com.group1.onlineshop.repository.ProductImageRepository;
 import com.group1.onlineshop.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -51,14 +52,20 @@ public class AgentFeedService {
     private final CategoryRepository categoryRepository;
 
     /**
+     * 图片公网前缀（J5-3 提供），如 https://<隧道域名>/images 或图床前缀；
+     * 留空时只接受商品图片字段里已经存好的绝对 https URL（不拿 app.agent.base-url 拼）。
+     */
+    @Value("${app.agent.image-base-url:${AGENT_IMAGE_BASE_URL:}}")
+    private String imageBaseUrl;
+
+    /**
      * feed 分页查询。
      *
-     * @param page    页码，从 1 起（调用方已校验）
-     * @param size    每页条数，1~100（调用方已校验）
-     * @param baseUrl 公网 base URL（不带尾部斜杠），用于拼 images
+     * @param page 页码，从 1 起（调用方已校验）
+     * @param size 每页条数，1~100（调用方已校验）
      */
     @Transactional(readOnly = true)
-    public Map<String, Object> feed(int page, int size, String baseUrl) {
+    public Map<String, Object> feed(int page, int size) {
         Specification<Product> onSaleWithStock = (root, query, cb) -> cb.and(
                 cb.equal(root.get("status"), Product.Status.ON_SALE),
                 cb.greaterThan(root.get("stock"), 0));
@@ -71,7 +78,7 @@ public class AgentFeedService {
 
         List<Map<String, Object>> products = new ArrayList<>();
         for (Product product : result.getContent()) {
-            products.add(toFeedProduct(product, categoryNames, baseUrl));
+            products.add(toFeedProduct(product, categoryNames));
         }
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -82,7 +89,7 @@ public class AgentFeedService {
         return response;
     }
 
-    private Map<String, Object> toFeedProduct(Product product, Map<Long, String> categoryNames, String baseUrl) {
+    private Map<String, Object> toFeedProduct(Product product, Map<Long, String> categoryNames) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", "P-" + product.getId());
         item.put("name", product.getName());
@@ -90,7 +97,7 @@ public class AgentFeedService {
         item.put("stock", product.getStock() == null ? 0 : product.getStock());
         item.put("category", categoryNames.getOrDefault(product.getCategoryId(), DEFAULT_CATEGORY));
         item.put("description", buildDescription(product));
-        item.put("images", buildImages(product, baseUrl));
+        item.put("images", buildImages(product));
         item.put("attributes", new LinkedHashMap<String, Object>());
         item.put("created_at", toUtcIso(product.getCreatedAt()));
         LocalDateTime updated = product.getUpdatedAt() == null ? product.getCreatedAt() : product.getUpdatedAt();
@@ -135,8 +142,12 @@ public class AgentFeedService {
                 .trim();
     }
 
-    /** images：ProductImage 按 sortOrder 升序，无则回退旧单图字段；统一拼公网 baseUrl */
-    private List<String> buildImages(Product product, String baseUrl) {
+    /**
+     * images：ProductImage 按 sortOrder 升序，无则回退旧单图字段。
+     * 绝对 https URL 原样返回；否则按 AGENT_IMAGE_BASE_URL（J5-3 提供的公网图片前缀）拼接；
+     * 未配置前缀且不是绝对 URL 时不返回内网/相对地址（由自查表标出待补公网图片）。
+     */
+    private List<String> buildImages(Product product) {
         List<String> filenames = productImageRepository
                 .findByProductIdOrderBySortOrderAscIdAsc(product.getId()).stream()
                 .map(ProductImage::getFilename)
@@ -144,16 +155,16 @@ public class AgentFeedService {
         if (filenames.isEmpty() && product.getImage() != null && !product.getImage().isBlank()) {
             filenames.add(product.getImage());
         }
-        String base = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
+        String base = imageBaseUrl == null ? "" : imageBaseUrl.trim().replaceAll("/+$", "");
         List<String> urls = new ArrayList<>();
         for (String filename : filenames) {
             if (filename == null || filename.isBlank()) {
                 continue;
             }
-            if (filename.startsWith("http://") || filename.startsWith("https://")) {
+            if (filename.startsWith("https://")) {
                 urls.add(filename);
-            } else {
-                urls.add(base + "/uploads/" + filename);
+            } else if (!base.isEmpty()) {
+                urls.add(base + "/" + filename);
             }
         }
         return urls;

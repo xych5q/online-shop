@@ -1,8 +1,6 @@
 package com.group1.onlineshop.agent;
 
 import com.group1.onlineshop.service.AgentFeedService;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,6 +16,7 @@ import java.util.Map;
  *
  * <p>鉴权（Bearer）、API-Version 校验由 C5-1 的 {@link AgentAuthInterceptor} 统一处理；
  * 本控制器只校验 page/size 并按设计文档 T3 抛 {@link AgentException} 统一错误对象。
+ * 图片公网 URL 由商品图片数据/图片公网前缀（J5-3 提供）决定，不使用发现文档的 base-url。
  */
 @RestController
 public class AgentFeedController {
@@ -27,21 +26,17 @@ public class AgentFeedController {
     private static final int MAX_SIZE = 100;
 
     private final AgentFeedService feedService;
-    private final String configuredBaseUrl;
 
-    public AgentFeedController(AgentFeedService feedService,
-                               @Value("${app.agent.base-url:}") String configuredBaseUrl) {
+    public AgentFeedController(AgentFeedService feedService) {
         this.feedService = feedService;
-        this.configuredBaseUrl = configuredBaseUrl;
     }
 
     @GetMapping("/api/agent/feed")
     public Map<String, Object> feed(@RequestParam(required = false) String page,
-                                    @RequestParam(required = false) String size,
-                                    HttpServletRequest request) {
+                                    @RequestParam(required = false) String size) {
         int pageNo = parsePage(page);
         int pageSize = parseSize(size);
-        return feedService.feed(pageNo, pageSize, resolveBaseUrl(request));
+        return feedService.feed(pageNo, pageSize);
     }
 
     /** page 默认 1；非整数、<1 返回 400 INVALID_PARAMS（param=$.page） */
@@ -76,24 +71,5 @@ public class AgentFeedController {
             throw AgentException.invalidParams("size 必须为 1~100 的整数", "$.size");
         }
         return value;
-    }
-
-    /** 与发现文档相同：优先 app.agent.base-url，未配置时按请求头推断 */
-    private String resolveBaseUrl(HttpServletRequest request) {
-        if (configuredBaseUrl != null && !configuredBaseUrl.isBlank()) {
-            return configuredBaseUrl.trim().replaceAll("/+$", "");
-        }
-        String proto = request.getHeader("X-Forwarded-Proto");
-        if (proto == null || proto.isBlank()) {
-            proto = request.getScheme();
-        }
-        String host = request.getHeader("X-Forwarded-Host");
-        if (host == null || host.isBlank()) {
-            host = request.getHeader("Host");
-        }
-        if (host == null || host.isBlank()) {
-            host = request.getServerName() + ":" + request.getServerPort();
-        }
-        return proto + "://" + host;
     }
 }
