@@ -1,0 +1,169 @@
+package com.group1.onlineshop.service;
+
+import com.group1.onlineshop.entity.Category;
+import com.group1.onlineshop.entity.Product;
+import com.group1.onlineshop.entity.ProductImage;
+import com.group1.onlineshop.repository.CategoryRepository;
+import com.group1.onlineshop.repository.ProductImageRepository;
+import com.group1.onlineshop.repository.ProductRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Agent+ 阶段 1 商品 feed 查询服务（迭代 5 · L5-1）。
+ *
+ * <p>口径（设计文档 v1.2 §3.2 / 附录 B T3、T4、T7）：
+ * <ul>
+ *   <li>只返回「在售且 stock>0」的商品；售罄/下架不出现，total 只计符合条件的商品</li>
+ *   <li>只做 page/size 分页，不做搜索/过滤</li>
+ *   <li>price 为整数「分」；images 为公网 https URL；attributes 无值时返回 {}；时间 ISO 8601 UTC</li>
+ *   <li>description 由简要描述与去标签后的富文本合并；category 取二级类别名，缺失回退「未分类」</li>
+ * </ul>
+ *
+ * <p>L5-2 将在此基础上补：变体独立 id 的属性、定制商品「需回 Web 端下单」标注。
+ */
+@Service
+@RequiredArgsConstructor
+public class AgentFeedService {
+
+    /** 未挂类别/类别不存在时的兜底显示值（T7 要求 category 必须填写） */
+    private static final String DEFAULT_CATEGORY = "未分类";
+
+    private final ProductRepository productRepository;
+    private final ProductImageRepository productImageRepository;
+    private final CategoryRepository categoryRepository;
+
+    /**
+     * feed 分页查询。
+     *
+     * @param page    页码，从 1 起（调用方已校验）
+     * @param size    每页条数，1~100（调用方已校验）
+     * @param baseUrl 公网 base URL（不带尾部斜杠），用于拼 images
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> feed(int page, int size, String baseUrl) {
+        Specification<Product> onSaleWithStock = (root, query, cb) -> cb.and(
+                cb.equal(root.get("status"), Product.Status.ON_SALE),
+                cb.greaterThan(root.get("stock"), 0));
+        Pageable pageable = PageRequest.of(page - 1, size,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+        Page<Product> result = productRepository.findAll(onSaleWithStock, pageable);
+
+        Map<Long, String> categoryNames = categoryRepository.findAll().stream()
+                .collect(Collectors.toMap(Category::getId, Category::getName, (a, b) -> a));
+
+        List<Map<String, Object>> products = new ArrayList<>();
+        for (Product product : result.getContent()) {
+            products.add(toFeedProduct(product, categoryNames, baseUrl));
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("page", page);
+        response.put("size", size);
+        response.put("total", result.getTotalElements());
+        response.put("products", products);
+        return response;
+    }
+
+    private Map<String, Object> toFeedProduct(Product product, Map<Long, String> categoryNames, String baseUrl) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", "P-" + product.getId());
+        item.put("name", product.getName());
+        item.put("price", toCents(product.getPrice()));
+        item.put("stock", product.getStock() == null ? 0 : product.getStock());
+        item.put("category", categoryNames.getOrDefault(product.getCategoryId(), DEFAULT_CATEGORY));
+        item.put("description", buildDescription(product));
+        item.put("images", buildImages(product, baseUrl));
+        item.put("attributes", new LinkedHashMap<String, Object>());
+        item.put("created_at", toUtcIso(product.getCreatedAt()));
+        LocalDateTime updated = product.getUpdatedAt() == null ? product.getCreatedAt() : product.getUpdatedAt();
+        item.put("updated_at", toUtcIso(updated));
+        return item;
+    }
+
+    /** 元 → 整数分（89.00 → 8900；禁止浮点） */
+    private long toCents(BigDecimal price) {
+        if (price == null) {
+            return 0L;
+        }
+        return price.multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact();
+    }
+
+    /** description：简要描述 + 去 HTML 标签后的富文本；都为空时回退商品名，保证必填非空 */
+    private String buildDescription(Product product) {
+        String brief = product.getDescription() == null ? "" : product.getDescription().trim();
+        String rich = stripHtml(product.getRichDescription());
+        String description;
+        if (brief.isEmpty()) {
+            description = rich;
+        } else if (rich.isEmpty() || rich.equals(brief)) {
+            description = brief;
+        } else {
+            description = brief + " " + rich;
+        }
+        if (description.isEmpty()) {
+            description = product.getName() == null ? "" : product.getName();
+        }
+        return description;
+    }
+
+    private String stripHtml(String html) {
+        if (html == null || html.isBlank()) {
+            return "";
+        }
+        return html.replaceAll("(?s)<[^>]*>", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    /** images：ProductImage 按 sortOrder 升序，无则回退旧单图字段；统一拼公网 baseUrl */
+    private List<String> buildImages(Product product, String baseUrl) {
+        List<String> filenames = productImageRepository
+                .findByProductIdOrderBySortOrderAscIdAsc(product.getId()).stream()
+                .map(ProductImage::getFilename)
+                .collect(Collectors.toList());
+        if (filenames.isEmpty() && product.getImage() != null && !product.getImage().isBlank()) {
+            filenames.add(product.getImage());
+        }
+        String base = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
+        List<String> urls = new ArrayList<>();
+        for (String filename : filenames) {
+            if (filename == null || filename.isBlank()) {
+                continue;
+            }
+            if (filename.startsWith("http://") || filename.startsWith("https://")) {
+                urls.add(filename);
+            } else {
+                urls.add(base + "/uploads/" + filename);
+            }
+        }
+        return urls;
+    }
+
+    private String toUtcIso(LocalDateTime time) {
+        if (time == null) {
+            return null;
+        }
+        return DateTimeFormatter.ISO_INSTANT.format(
+                time.atZone(ZoneId.systemDefault()).toInstant());
+    }
+}
