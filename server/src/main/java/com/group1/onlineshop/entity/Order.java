@@ -145,7 +145,7 @@ public class Order {
      * 非空即智能体订单，管理页可按此筛选。不另加「来源」字段。
      * nullable 保证旧库 ddl-auto=update 原地加列时已有行填 null，不清库。
      */
-    @Column(length = 64)
+    @Column(length = 64, unique = true)
     private String checkoutSessionId;
 
     // 订单实付口径（SRS 4.4）：实付总额 = 商品金额 + shippingFee − discountAmount，存于 totalAmount。
