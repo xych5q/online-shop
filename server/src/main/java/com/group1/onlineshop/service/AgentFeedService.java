@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -46,6 +48,13 @@ public class AgentFeedService {
 
     /** 未挂类别/类别不存在时的兜底显示值（T7 要求 category 必须填写） */
     private static final String DEFAULT_CATEGORY = "未分类";
+
+    /** 描述里的结构化属性：中文键：值（如「颜色：黑色；容量：500ml」） */
+    private static final Pattern ATTRIBUTE_PAIR = Pattern.compile(
+            "([\\u4e00-\\u9fa5]{1,10})\\s*[:：=]\\s*([^;；,，\\n]+)");
+
+    /** 定制商品标注文案（FR-L3 / L5-2：需回 Web 端下单） */
+    private static final String CUSTOM_MARK = "需回 Web 端下单";
 
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
@@ -90,19 +99,57 @@ public class AgentFeedService {
     }
 
     private Map<String, Object> toFeedProduct(Product product, Map<Long, String> categoryNames) {
+        // L5-2 映射规则：独立 Product 行即独立 SKU；结构化属性从描述里的「键：值」解析，
+        // 定制商品在描述/属性里标注「需回 Web 端下单」（不新增实体字段）。
+        Map<String, Object> attributes = parseAttributes(product);
+        boolean custom = isCustomProduct(product, attributes);
+        if (custom) {
+            attributes.put("下单方式", CUSTOM_MARK);
+        }
+
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", "P-" + product.getId());
         item.put("name", product.getName());
         item.put("price", toCents(product.getPrice()));
         item.put("stock", product.getStock() == null ? 0 : product.getStock());
         item.put("category", categoryNames.getOrDefault(product.getCategoryId(), DEFAULT_CATEGORY));
-        item.put("description", buildDescription(product));
+        item.put("description", buildDescription(product, custom));
         item.put("images", buildImages(product));
-        item.put("attributes", new LinkedHashMap<String, Object>());
+        item.put("attributes", attributes);
         item.put("created_at", toUtcIso(product.getCreatedAt()));
         LocalDateTime updated = product.getUpdatedAt() == null ? product.getCreatedAt() : product.getUpdatedAt();
         item.put("updated_at", toUtcIso(updated));
         return item;
+    }
+
+    /** 解析 description/richDescription 中的「中文键：值」为结构化 attributes */
+    private Map<String, Object> parseAttributes(Product product) {
+        Map<String, Object> attributes = new LinkedHashMap<>();
+        String text = product.getDescription() == null ? "" : product.getDescription();
+        String rich = stripHtml(product.getRichDescription());
+        String merged = text.isEmpty() ? rich : (rich.isEmpty() ? text : text + "；" + rich);
+        Matcher matcher = ATTRIBUTE_PAIR.matcher(merged);
+        while (matcher.find()) {
+            String key = matcher.group(1).trim();
+            String value = matcher.group(2).trim();
+            if (!key.isEmpty() && !value.isEmpty()) {
+                attributes.put(key, value);
+            }
+        }
+        return attributes;
+    }
+
+    /** 定制商品：描述含「需回 Web 端下单」，或属性里标了「定制：是」 */
+    private boolean isCustomProduct(Product product, Map<String, Object> attributes) {
+        String text = (product.getDescription() == null ? "" : product.getDescription())
+                + " " + stripHtml(product.getRichDescription())
+                + " " + (product.getName() == null ? "" : product.getName());
+        if (text.contains(CUSTOM_MARK)) {
+            return true;
+        }
+        Object customFlag = attributes.get("定制");
+        return customFlag != null && ("是".equals(String.valueOf(customFlag).trim())
+                || "true".equalsIgnoreCase(String.valueOf(customFlag).trim()));
     }
 
     /** 元 → 整数分（89.00 → 8900；禁止浮点） */
@@ -115,8 +162,8 @@ public class AgentFeedService {
                 .longValueExact();
     }
 
-    /** description：简要描述 + 去 HTML 标签后的富文本；都为空时回退商品名，保证必填非空 */
-    private String buildDescription(Product product) {
+    /** description：简要描述 + 去 HTML 标签后的富文本；定制商品确保带「需回 Web 端下单」标注 */
+    private String buildDescription(Product product, boolean custom) {
         String brief = product.getDescription() == null ? "" : product.getDescription().trim();
         String rich = stripHtml(product.getRichDescription());
         String description;
@@ -129,6 +176,9 @@ public class AgentFeedService {
         }
         if (description.isEmpty()) {
             description = product.getName() == null ? "" : product.getName();
+        }
+        if (custom && !description.contains(CUSTOM_MARK)) {
+            description = description.isEmpty() ? CUSTOM_MARK : description + "（" + CUSTOM_MARK + "）";
         }
         return description;
     }

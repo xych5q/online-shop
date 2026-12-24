@@ -109,7 +109,7 @@ class AgentFeedApiTest {
                 .andExpect(jsonPath("$.products[0].images.length()").value(2))
                 .andExpect(jsonPath("$.products[0].images[0]").value("https://cdn.example.com/uploads/a.png"))
                 .andExpect(jsonPath("$.products[0].images[1]").value("https://cdn.example.com/uploads/b.png"))
-                .andExpect(jsonPath("$.products[0].attributes").isMap())
+                .andExpect(jsonPath("$.products[0].attributes").isEmpty())
                 .andExpect(jsonPath("$.products[0].created_at").value(endsWith("Z")))
                 .andExpect(jsonPath("$.products[0].updated_at").value(endsWith("Z")));
     }
@@ -195,6 +195,50 @@ class AgentFeedApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products[0].images.length()").value(1))
                 .andExpect(jsonPath("$.products[0].images[0]").value("https://cdn.example.com/uploads/legacy.png"));
+    }
+
+    /** 用例 9（L5-2）：变体拆独立 Product 行——独立 id/价格/库存，描述属性解析为 attributes。 */
+    @Test
+    void 变体商品独立id与属性() throws Exception {
+        LocalDateTime base = LocalDateTime.of(2026, 11, 19, 10, 0);
+        Product black = createProduct("不锈钢保温杯 500ml 黑色", "颜色：黑色；容量：500ml；材质：316不锈钢",
+                "", "89.00", 5, Product.Status.ON_SALE, base);
+        Product white = createProduct("不锈钢保温杯 500ml 白色", "颜色：白色；容量：500ml；材质：316不锈钢",
+                "", "99.00", 1, Product.Status.ON_SALE, base.plusMinutes(1));
+
+        mockMvc.perform(get("/api/agent/feed").header("Authorization", AUTH).header("API-Version", VERSION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.products[0].id").value("P-" + white.getId()))
+                .andExpect(jsonPath("$.products[0].name").value("不锈钢保温杯 500ml 白色"))
+                .andExpect(jsonPath("$.products[0].price").value(9900))
+                .andExpect(jsonPath("$.products[0].stock").value(1))
+                .andExpect(jsonPath("$.products[0].attributes['颜色']").value("白色"))
+                .andExpect(jsonPath("$.products[0].attributes['容量']").value("500ml"))
+                .andExpect(jsonPath("$.products[0].attributes['材质']").value("316不锈钢"))
+                .andExpect(jsonPath("$.products[1].id").value("P-" + black.getId()))
+                .andExpect(jsonPath("$.products[1].price").value(8900))
+                .andExpect(jsonPath("$.products[1].stock").value(5));
+    }
+
+    /** 用例 10（L5-2）：定制商品照常进 feed，description/attributes 标注「需回 Web 端下单」。 */
+    @Test
+    void 定制商品标注需回Web端下单() throws Exception {
+        Product marked = createProduct("陶瓷马克杯（定制）", "支持刻字定制；需回 Web 端下单",
+                "", "39.00", 3, Product.Status.ON_SALE, LocalDateTime.of(2026, 11, 19, 10, 0));
+        Product flagged = createProduct("陶瓷马克杯（刻字）", "支持刻字；定制：是",
+                "", "49.00", 2, Product.Status.ON_SALE, LocalDateTime.of(2026, 11, 19, 10, 1));
+
+        mockMvc.perform(get("/api/agent/feed").header("Authorization", AUTH).header("API-Version", VERSION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.products[0].id").value("P-" + flagged.getId()))
+                .andExpect(jsonPath("$.products[0].description").value(containsString("需回 Web 端下单")))
+                .andExpect(jsonPath("$.products[0].attributes['定制']").value("是"))
+                .andExpect(jsonPath("$.products[0].attributes['下单方式']").value("需回 Web 端下单"))
+                .andExpect(jsonPath("$.products[1].id").value("P-" + marked.getId()))
+                .andExpect(jsonPath("$.products[1].description").value(containsString("需回 Web 端下单")))
+                .andExpect(jsonPath("$.products[1].attributes['下单方式']").value("需回 Web 端下单"));
     }
 
     // ---------- 辅助 ----------
