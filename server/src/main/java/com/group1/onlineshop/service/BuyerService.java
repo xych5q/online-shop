@@ -1,5 +1,6 @@
 package com.group1.onlineshop.service;
 
+import com.group1.onlineshop.agent.AgentException;
 import com.group1.onlineshop.entity.Buyer;
 import com.group1.onlineshop.entity.Intent;
 import com.group1.onlineshop.entity.Product;
@@ -55,6 +56,8 @@ public class BuyerService {
     private final BuyerRepository buyerRepository;
     private final IntentRepository intentRepository;
     private final ProductRepository productRepository;
+    private final VerificationCodeService verificationCodeService;
+    private final BuyerIdentityService buyerIdentityService;
 
     /** BCrypt 编码器：注册时编码、登录时校验（BCrypt 自带随机盐，A.2.1-6） */
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
@@ -144,6 +147,55 @@ public class BuyerService {
                 .orElseThrow(() -> new BizException("用户名或密码错误", 401));
         if (!passwordEncoder.matches(pwd, buyer.getPasswordHash())) {
             throw new BizException("用户名或密码错误", 401);
+        }
+        buyer.setToken(newToken());
+        buyerRepository.save(buyer);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("token", buyer.getToken());
+        result.put("username", buyer.getUsername());
+        return result;
+    }
+
+    /**
+     * 迭代 5 D5-2 / T17：发送（生成）手机号登录验证码。
+     *
+     * <p>演示环境不接短信网关，验证码由页面提示区和服务端控制台给出；
+     * 5 分钟内有效、成功登录一次后失效。返回 demoCode 供演示页展示。
+     */
+    public Map<String, Object> sendLoginCode(String phone) {
+        String tel = normalizePhone(phone);
+        String code = verificationCodeService.issue(tel);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("phone", tel);
+        result.put("expiresInSeconds", verificationCodeService.ttlSeconds());
+        result.put("demoCode", code);
+        result.put("message", "验证码已生成，演示环境请查看页面提示或服务端日志");
+        return result;
+    }
+
+    /**
+     * 迭代 5 D5-2 / T17：手机号 + 验证码登录。
+     *
+     * <p>手机号已注册则登录该账号；未注册则经 D5-1 的 {@link BuyerIdentityService}
+     * 自动建号（手机号身份锚）。登录成功刷新 token，账号字段与密码登录一致。
+     */
+    @Transactional
+    public Map<String, Object> loginByCode(String phone, String code) {
+        String tel = normalizePhone(phone);
+        String input = text(code);
+        if (input.isEmpty()) {
+            throw new BizException("请输入验证码");
+        }
+        verificationCodeService.verifyAndConsume(tel, input);
+
+        Buyer buyer;
+        try {
+            buyer = buyerIdentityService.resolveOrCreateByPhone(tel);
+        } catch (AgentException e) {
+            // Web 端没有 ACP 的字段路径错误协议；正常请求已在上面校验，这里做兜底转换
+            throw new BizException(e.getMessage());
         }
         buyer.setToken(newToken());
         buyerRepository.save(buyer);
@@ -283,6 +335,18 @@ public class BuyerService {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
+    }
+
+    /** 手机号登录入口的统一校验：沿用 D5-1 的手机号身份锚口径（非空、≤20）。 */
+    private String normalizePhone(String phone) {
+        String tel = text(phone);
+        if (tel.isEmpty()) {
+            throw new BizException("手机号不能为空");
+        }
+        if (tel.length() > 20) {
+            throw new BizException("手机号不能超过 20 个字符");
+        }
+        return tel;
     }
 
     /** null 安全且去空格的字符串转换 */

@@ -66,6 +66,13 @@ function actionHtml(o) {
 function renderOrder(o, isFirstOrder) {
   const m = J4Enum.orderStatus(o.status);
   const cancelled = o.status === 'CANCELLED';
+  const addr = o.shippingAddress;
+  const addrText = addr
+    ? `${[addr.province, addr.city, addr.detail].filter(Boolean).join(' ')}（${addr.receiver} ${addr.phone}）`
+    : '未填写收货地址（发货前需补全）';
+  const addressEditable = o.addressEditable !== undefined
+    ? !!o.addressEditable
+    : ['PLACED', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'PREPARED'].includes(o.status);
   const b = J4.orderBreakdown(o, {
     memberLevel: state.memberLevel || 'REGULAR',
     firstOrder: !!isFirstOrder,
@@ -102,6 +109,13 @@ function renderOrder(o, isFirstOrder) {
             <a href="/product.html?id=${J4.esc(it.productId)}" class="cart-name">${J4.esc(it.productName || ('商品 #' + it.productId))}</a>
             <span class="muted">× ${J4.esc(it.quantity)}　单价 ￥${J4.fmtPrice(it.unitPrice)}</span>
           </div>`).join('')}
+      </div>
+      <div class="order-address">
+        <span class="addr-label">收货地址</span>
+        <span class="addr-value">${J4.esc(addrText)}</span>
+        ${addressEditable
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-address="${J4.esc(o.orderId)}">${addr ? '修改地址' : '填写地址'}</button>`
+          : '<span class="addr-locked">已锁定</span>'}
       </div>
       <div class="order-price">${segs.join('')}</div>
       <div class="order-foot">
@@ -205,6 +219,79 @@ async function confirmReceipt(orderId, btn) {
   }
 }
 
+/* ---------- D5-2 订单收货地址（补填/修改；只写本订单快照） ---------- */
+let editingAddressOrderId = null;
+
+function openAddressModal(orderId) {
+  const o = state.items.find((x) => String(x.orderId) === String(orderId));
+  if (!o) return;
+  editingAddressOrderId = orderId;
+  const addr = o.shippingAddress || {};
+  $('#addressTitle').textContent = addr.receiver ? '修改收货地址' : '填写收货地址';
+  $('#addressFor').textContent = `订单 ${o.orderNo}：仅修改本笔订单的收货地址，不写入地址簿，也不修改默认地址。`;
+  $('#addrReceiver').value = addr.receiver || '';
+  $('#addrPhone').value = addr.phone || '';
+  $('#addrProvince').value = addr.province || '';
+  $('#addrCity').value = addr.city || '';
+  $('#addrDetail').value = addr.detail || '';
+  $('#addrError').textContent = '';
+  $('#addressMask').classList.add('show');
+  $('#addrReceiver').focus();
+}
+
+function closeAddressModal() {
+  $('#addressMask').classList.remove('show');
+  editingAddressOrderId = null;
+}
+
+function validateAddress(v) {
+  if (!v.receiver) return '请填写收货人';
+  if (v.receiver.length > 80) return '收货人不能超过 80 个字';
+  if (!v.phone) return '请填写联系电话';
+  if (!/^\d{11}$/.test(v.phone)) return '手机号必须是 11 位数字';
+  if (v.province.length > 60) return '省份不能超过 60 个字';
+  if (v.city.length > 60) return '城市不能超过 60 个字';
+  if (!v.detail) return '请填写详细地址';
+  if (v.detail.length > 240) return '详细地址不能超过 240 个字';
+  return '';
+}
+
+async function saveAddress() {
+  if (!editingAddressOrderId) return;
+  const v = {
+    receiver: $('#addrReceiver').value.trim(),
+    phone: $('#addrPhone').value.trim(),
+    province: $('#addrProvince').value.trim(),
+    city: $('#addrCity').value.trim(),
+    detail: $('#addrDetail').value.trim(),
+  };
+  const err = validateAddress(v);
+  if (err) {
+    $('#addrError').textContent = err;
+    return;
+  }
+  const btn = $('#addrSave');
+  btn.disabled = true;
+  try {
+    await J4.submit(`/api/orders/${encodeURIComponent(editingAddressOrderId)}/shipping-address`, {
+      method: 'PUT',
+      body: v,
+    });
+    J4.toast('收货地址已保存', 'ok');
+    closeAddressModal();
+    await loadOrders();
+  } catch (e) {
+    if (e.status === 401) {
+      clearBuyerSession();
+      $('#addrError').textContent = '登录已失效，请重新登录';
+      return;
+    }
+    $('#addrError').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 /* ---------- 物流查询（FR-D14：未发货只显示待发货、不显示轨迹；签收后轨迹保留） ---------- */
 function openShip() {
   $('#shipMask').classList.add('show');
@@ -275,8 +362,13 @@ $('#ordersBody').addEventListener('click', (e) => {
   if (receiptBtn) { confirmReceipt(receiptBtn.dataset.receipt, receiptBtn); return; }
   const shipBtn = e.target.closest('[data-ship]');
   if (shipBtn) showShipment(shipBtn.dataset.ship);
+  const addressBtn = e.target.closest('[data-address]');
+  if (addressBtn) openAddressModal(addressBtn.dataset.address);
 });
 $$('#shipMask [data-close]').forEach((b) => b.addEventListener('click', closeShip));
 $('#shipMask').addEventListener('click', (e) => { if (e.target.id === 'shipMask') closeShip(); });
+$$('#addressMask [data-close]').forEach((b) => b.addEventListener('click', closeAddressModal));
+$('#addressMask').addEventListener('click', (e) => { if (e.target.id === 'addressMask') closeAddressModal(); });
+$('#addrSave').addEventListener('click', saveAddress);
 
 loadOrders();
