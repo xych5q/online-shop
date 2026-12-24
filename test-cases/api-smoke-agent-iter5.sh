@@ -12,7 +12,7 @@
 # 说明：
 #   - 鉴权 / API-Version / 幂等键由横切中间件（陈星宇 C5-1）处理，本脚本带齐请求头。
 #   - 需要至少一个在售且有库存的商品；脚本会先查库取第一个在售商品，查不到则跳过加购用例。
-#   - chat 的 DeepSeek 真实调用需环境变量 DEEPSEEK_API_KEY，未配时只验降级与参数校验。
+#   - chat 的智谱 GLM 真实调用需环境变量 ZHIPU_API_KEY，未配时只验降级与参数校验。
 #
 # 用法（先起服务）：
 #   AGENT_API_KEY='...' DB_PASSWORD='...' mvn -f server/pom.xml spring-boot:run
