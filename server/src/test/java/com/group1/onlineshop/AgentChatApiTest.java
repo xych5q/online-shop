@@ -18,7 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>覆盖参数校验（T15）与无 key 降级（T14）。智谱 GLM 真实调用需环境变量
  * {@code ZHIPU_API_KEY}，单测不依赖真实 key：未配 key 时验证返回明确的
- * 「暂时无法回答」降级提示，且 {@code products} 恒返回空数组（不省略字段）。
+ * 「暂时无法回答」降级提示；{@code products} 反映语料检索命中的关联商品
+ * （不省略字段），与模型是否可用无关。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -63,7 +64,7 @@ class AgentChatApiTest {
     }
 
     @Test
-    @DisplayName("未配置 DeepSeek key 时返回降级提示，products 恒返空数组")
+    @DisplayName("未配置智谱 key 时返回降级提示，products 反映检索命中的关联商品")
     void 无key降级() throws Exception {
         mockMvc.perform(post("/api/agent/chat")
                         .header("Authorization", "Bearer " + KEY)
@@ -74,6 +75,8 @@ class AgentChatApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("暂时无法回答，请稍后重试"))
                 .andExpect(jsonPath("$.products").isArray())
-                .andExpect(jsonPath("$.products.length()").value(0));
+                .andExpect(jsonPath("$.products").isNotEmpty())
+                .andExpect(jsonPath("$.products").value(org.hamcrest.Matchers.hasItem("P-10")));
+
     }
 }
