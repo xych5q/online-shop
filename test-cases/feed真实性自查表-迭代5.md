@@ -22,8 +22,8 @@
 | `price` | 整数分，不虚报 | `product.price`（元） | `×100` 后 `HALF_UP` 取整 | `默认分页与字段映射`（89.00 → 8900） | ✅ 单测 + 本地实测 |
 | `stock` | 等于当前真实库存 | `product.stock` | 原样；null 按 0；只输出 `stock > 0` | `只返回在售且有库存的商品` | ✅ 单测 + 本地实测 |
 | `category` | 真实类别名 | `product.category_id` → `category.name` | 取类别名；缺失回退「未分类」 | `默认分页与字段映射` | ✅ 单测 + 本地实测 |
-| `description` | 来自商品描述与富文本，不编造 | `product.description` + `rich_description` | 去 HTML 标签后合并；全空回退 `name`；定制商品保证含「需回 Web 端下单」 | `默认分页与字段映射`、`定制商品标注需回Web端下单` | ✅ 单测 + 本地实测 |
-| `attributes` | 来自描述里的「键：值」 | `description` / `rich_description` | 中文键值对解析；无值返回 `{}`；定制加 `下单方式` | `默认分页与字段映射`、`变体商品独立id与属性`、`定制商品标注需回Web端下单` | ✅ 单测 + 本地实测 |
+| `description` | 来自商品描述与富文本，不编造 | `product.description` + `rich_description` | 去 HTML 标签后合并；全空回退 `name`；定制商品（名称含「定制」、描述含「需回 Web 端下单」或属性 `定制=是`）保证含「需回 Web 端下单」 | `默认分页与字段映射`、`定制商品标注需回Web端下单`、`名称含定制也标注需回Web端下单` | ✅ 单测 + 本地实测 |
+| `attributes` | 来自描述里的「键：值」 | `description` / `rich_description` | 中文键值对解析；无值返回 `{}`；定制商品（判定同上）加 `下单方式=需回 Web 端下单` | `默认分页与字段映射`、`变体商品独立id与属性`、`定制商品标注需回Web端下单`、`名称含定制也标注需回Web端下单` | ✅ 单测 + 本地实测 |
 | `images` | 公网可达 `https://`，不用内网/相对地址 | `product_image`（sortOrder asc, id asc）→ 回退 `product.image` | 绝对 `https://` 原样；否则拼 `AGENT_IMAGE_BASE_URL`；两者皆无则不输出 | `默认分页与字段映射`、`图片回退旧单图字段` | ⚠️ 单测通过；**公网前缀待 J5-3** |
 | `created_at` | 真实创建时间，UTC | `product.created_at` | 转 UTC ISO 8601 带 `Z` | `默认分页与字段映射` | ✅ 单测 + 本地实测 |
 | `updated_at` | 真实更新时间，UTC | `product.updated_at`，空回退 `created_at` | 同上 | `默认分页与字段映射` | ✅ 单测 + 本地实测 |
@@ -71,14 +71,14 @@
 
 ### 2.4 自动化测试
 
-- `AgentFeedApiTest`：**10/10 通过**（`未带Bearer被拒`、`缺少版本头被拒`、`默认分页与字段映射`、`只返回在售且有库存的商品`、`分页参数非法被拒`、`超末页返回空列表`、`分页与倒序`、`图片回退旧单图字段`、`变体商品独立id与属性`、`定制商品标注需回Web端下单`）。
+- `AgentFeedApiTest`：**11/11 通过**（`未带Bearer被拒`、`缺少版本头被拒`、`默认分页与字段映射`、`只返回在售且有库存的商品`、`分页参数非法被拒`、`超末页返回空列表`、`分页与倒序`、`图片回退旧单图字段`、`变体商品独立id与属性`、`定制商品标注需回Web端下单`、`名称含定制也标注需回Web端下单`）。
 - 命令：`DB_PASSWORD=*** mvn -Dtest=AgentFeedApiTest test`（测试库 `onlineshop_test`，`create-drop`）。
 
 ---
 
 ## 三、L5-2 变体 / 定制样例商品录入表（演示环境用）
 
-变体拆成**独立 Product 行**：各自 id、价格、库存；`description` 用中文「键：值」写规格，feed 自动解析为 `attributes`；定制商品在 `description` 写「需回 Web 端下单」或 `定制：是`。
+变体拆成**独立 Product 行**：各自 id、价格、库存；`description` 用中文「键：值」写规格，feed 自动解析为 `attributes`；定制商品在 `description` 写「需回 Web 端下单」或 `定制：是`。即使描述未写标记，商品名称含「定制」时 feed 也会自动在 `description`/`attributes` 标注「需回 Web 端下单」（2026-12-26 补）。
 
 | 商品名 | 二级类别 | 价格 | 库存 | `description` | `richDescription` | 说明 |
 |---|---|---|---|---|---|---|
