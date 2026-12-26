@@ -241,6 +241,23 @@ class AgentFeedApiTest {
                 .andExpect(jsonPath("$.products[1].attributes['下单方式']").value("需回 Web 端下单"));
     }
 
+    /** 用例 11（L5-2）：名称含「定制」但描述未写「定制：是」时，feed 仍自动标注「需回 Web 端下单」。 */
+    @Test
+    void 名称含定制也标注需回Web端下单() throws Exception {
+        createProduct("陶瓷马克杯 350ml（定制刻字）",
+                "材质：陶瓷；容量：350ml；支持刻字（8字以内，加3天工期）",
+                "", "39.00", 3, Product.Status.ON_SALE, LocalDateTime.of(2026, 11, 19, 10, 0));
+
+        mockMvc.perform(get("/api/agent/feed").header("Authorization", AUTH).header("API-Version", VERSION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.products[0].name").value("陶瓷马克杯 350ml（定制刻字）"))
+                .andExpect(jsonPath("$.products[0].description").value(containsString("需回 Web 端下单")))
+                .andExpect(jsonPath("$.products[0].attributes['材质']").value("陶瓷"))
+                .andExpect(jsonPath("$.products[0].attributes['容量']").value("350ml"))
+                .andExpect(jsonPath("$.products[0].attributes['下单方式']").value("需回 Web 端下单"));
+    }
+
     // ---------- 辅助 ----------
 
     private Product createProduct(String name, String description, String richDescription,

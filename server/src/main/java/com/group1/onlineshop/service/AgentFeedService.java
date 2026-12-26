@@ -139,17 +139,24 @@ public class AgentFeedService {
         return attributes;
     }
 
-    /** 定制商品：描述含「需回 Web 端下单」，或属性里标了「定制：是」 */
+    /**
+     * 定制商品：名称或描述含「定制」/「需回 Web 端下单」，或属性里标了「定制：是 / true / 支持」。
+     *
+     * <p>名称含「定制」的兜底用于已录入商品未在描述写「定制：是」时也能正确标注。
+     */
     private boolean isCustomProduct(Product product, Map<String, Object> attributes) {
         String text = (product.getDescription() == null ? "" : product.getDescription())
                 + " " + stripHtml(product.getRichDescription())
                 + " " + (product.getName() == null ? "" : product.getName());
-        if (text.contains(CUSTOM_MARK)) {
+        if (text.contains(CUSTOM_MARK) || text.contains("定制")) {
             return true;
         }
         Object customFlag = attributes.get("定制");
-        return customFlag != null && ("是".equals(String.valueOf(customFlag).trim())
-                || "true".equalsIgnoreCase(String.valueOf(customFlag).trim()));
+        if (customFlag == null) {
+            return false;
+        }
+        String flag = String.valueOf(customFlag).trim();
+        return "是".equals(flag) || "true".equalsIgnoreCase(flag) || "支持".equals(flag);
     }
 
     /** 元 → 整数分（89.00 → 8900；禁止浮点） */
