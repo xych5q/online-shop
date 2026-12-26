@@ -76,6 +76,7 @@ class AgentChatApiTest {
                 .andExpect(jsonPath("$.answer").value("暂时无法回答，请稍后重试"))
                 .andExpect(jsonPath("$.products").isArray())
                 .andExpect(jsonPath("$.products").isNotEmpty())
-                .andExpect(jsonPath("$.products").value(org.hamcrest.Matchers.hasItem("P-3")));
+                .andExpect(jsonPath("$.products").value(org.hamcrest.Matchers.hasItem("P-10")));
+
     }
 }
