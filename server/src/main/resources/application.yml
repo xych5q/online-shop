@@ -48,8 +48,8 @@ app:
     page-size: 10
   # Agent+ 接口横切配置（C5-1）
   agent:
-    # 四接口共用一把 key（课程演示账号，无额度，结课后即删除密钥，故直接内联）
-    api-key: g1-agent-ae48aabf37d76ce596ba06ad
+    # 四接口共用一把 key，通过环境变量 AGENT_API_KEY 注入，不写入代码库
+    api-key: ${AGENT_API_KEY:}
     api-version: 2026-11-19
     # 公网 Base URL，留空则发现文档按请求 Host 与 X-Forwarded-Proto 自动推断
     base-url: ${AGENT_BASE_URL:}
@@ -57,8 +57,8 @@ app:
     # 留空时只接受商品图片字段里已存好的绝对 https URL（不拿 base-url 拼内网地址）
     image-base-url: ${AGENT_IMAGE_BASE_URL:}
     # 阶段 4 商家智能体：智谱 GLM 接入配置（J5-2）
-    # key 直接内联（课程演示账号，无额度，结课后即删除密钥）；超时 10 秒（T14）
-    zhipu-api-key: bbfcb8dc4fa042129debfebf20c231cc.FxXPCeDTa1dmNdzk
+    # key 从环境变量 ZHIPU_API_KEY 注入，不写入代码库；超时 10 秒（T14）
+    zhipu-api-key: ${ZHIPU_API_KEY:}
     zhipu-base-url: ${ZHIPU_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
     zhipu-model: ${ZHIPU_MODEL:glm-4.7-flash}
     zhipu-timeout-seconds: ${ZHIPU_TIMEOUT_SECONDS:10}
