@@ -1,4 +1,440 @@
 {
   "category": "specification",
-  "entries": []
+  "entries": [
+    {
+      "id": "G-01",
+      "category": "specification",
+      "keywords": [
+        "容量",
+        "多大",
+        "多少毫升",
+        "ml"
+      ],
+      "question": "这个保温杯容量是多少？",
+      "answer": "保温杯容量为 500ml。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-02",
+      "category": "specification",
+      "keywords": [
+        "材质",
+        "内胆",
+        "什么材料",
+        "不锈钢"
+      ],
+      "question": "保温杯是什么材质？内胆是什么？",
+      "answer": "保温杯为 316 不锈钢材质，内胆为 316 不锈钢。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-03",
+      "category": "specification",
+      "keywords": [
+        "保温",
+        "多久",
+        "时长",
+        "几个小时"
+      ],
+      "question": "保温杯能保温多久？",
+      "answer": "保温时长为 12 小时。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-04",
+      "category": "specification",
+      "keywords": [
+        "防漏",
+        "杯盖",
+        "漏水",
+        "旋盖"
+      ],
+      "question": "保温杯杯盖防漏吗？",
+      "answer": "采用旋盖防漏设计。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-05",
+      "category": "specification",
+      "keywords": [
+        "通勤",
+        "户外",
+        "携带",
+        "适用场景",
+        "适合"
+      ],
+      "question": "这个保温杯适合通勤或户外带吗？",
+      "answer": "描述称适合通勤与户外携带。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-06",
+      "category": "specification",
+      "keywords": [
+        "颜色",
+        "哪几种",
+        "几款",
+        "变体",
+        "款式"
+      ],
+      "question": "不锈钢保温杯有哪几种颜色？",
+      "answer": "有黑色、白色两款，都是 500ml。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-07",
+      "category": "specification",
+      "keywords": [
+        "价格",
+        "多少钱",
+        "黑色",
+        "白色",
+        "分别"
+      ],
+      "question": "黑色和白色保温杯分别多少钱？",
+      "answer": "黑色 89 元、白色 99 元（为快照价格，实时价格以商品 feed 为准）。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-08",
+      "category": "specification",
+      "keywords": [
+        "白色",
+        "还有货",
+        "库存",
+        "有没有",
+        "缺货"
+      ],
+      "question": "白色保温杯还有货吗？",
+      "answer": "有库存，快照显示仅剩 1 件（实时库存以商品 feed 为准）。",
+      "products": [
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-09",
+      "category": "specification",
+      "keywords": [
+        "刻字",
+        "几个字",
+        "多少字",
+        "字数",
+        "定制"
+      ],
+      "question": "定制马克杯最多能刻几个字？",
+      "answer": "支持刻字 8 字以内。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-10",
+      "category": "specification",
+      "keywords": [
+        "刻字",
+        "加钱",
+        "费用",
+        "收费",
+        "免费"
+      ],
+      "question": "刻字要加钱吗？",
+      "answer": "不用加钱，免费刻字 8 字以内。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-11",
+      "category": "specification",
+      "keywords": [
+        "工期",
+        "几天",
+        "定制",
+        "发货",
+        "刻字"
+      ],
+      "question": "刻字定制要多等几天？",
+      "answer": "定制工期增加 3 天（加 3 天工期）。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-12",
+      "category": "specification",
+      "keywords": [
+        "下单",
+        "直接下单",
+        "定制",
+        "购买",
+        "这里下单"
+      ],
+      "question": "定制马克杯能直接在这里下单吗？",
+      "answer": "定制商品需回 Web 端下单，智能体不能直接完成定制下单。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-13",
+      "category": "specification",
+      "keywords": [
+        "材质",
+        "容量",
+        "陶瓷",
+        "多少毫升"
+      ],
+      "question": "陶瓷马克杯是什么材质、多少容量？",
+      "answer": "陶瓷材质，容量 350ml。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-14",
+      "category": "specification",
+      "keywords": [
+        "规格",
+        "参数",
+        "有哪些",
+        "尺寸",
+        "详情"
+      ],
+      "question": "保温杯有哪些规格参数？",
+      "answer": "500ml、316 不锈钢、保温 12 小时、旋盖防漏；黑色款（P-1）、白色款（P-2）。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-15",
+      "category": "specification",
+      "keywords": [
+        "350ml",
+        "其他容量",
+        "有没有",
+        "规格"
+      ],
+      "question": "不锈钢保温杯有 350ml 的吗？",
+      "answer": "已录入资料只有 500ml 黑色/白色，未列出 350ml，无法确认是否有其他容量。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "G-16",
+      "category": "specification",
+      "keywords": [
+        "刻字",
+        "保温杯",
+        "支持",
+        "定制"
+      ],
+      "question": "保温杯支持刻字吗？",
+      "answer": "保温杯资料未说明支持刻字，无法确认；支持刻字的是陶瓷马克杯。",
+      "products": [
+        "P-8",
+        "P-9",
+        "P-10"
+      ]
+    },
+    {
+      "id": "G-17",
+      "category": "specification",
+      "keywords": [
+        "区别",
+        "黑色",
+        "白色",
+        "对比",
+        "一样"
+      ],
+      "question": "黑色和白色保温杯规格有区别吗？",
+      "answer": "规格相同（500ml、316 不锈钢、保温 12 小时）；区别是颜色，价格黑色 89 元 / 白色 99 元（快照）。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-01",
+      "category": "specification",
+      "keywords": [
+        "洗碗机",
+        "清洗",
+        "机洗",
+        "洗"
+      ],
+      "question": "保温杯能放进洗碗机清洗吗？",
+      "answer": "商品资料未说明清洗方式，无法确认能否机洗。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-02",
+      "category": "specification",
+      "keywords": [
+        "耐温",
+        "温度",
+        "最高",
+        "多少度"
+      ],
+      "question": "保温杯最高耐温多少度？",
+      "answer": "商品资料未写明耐温范围，无法确认。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-03",
+      "category": "specification",
+      "keywords": [
+        "碳酸",
+        "牛奶",
+        "饮料",
+        "饮品",
+        "装"
+      ],
+      "question": "保温杯能装碳酸饮料或牛奶吗？",
+      "answer": "商品资料未说明适用饮品，无法确认。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-04",
+      "category": "specification",
+      "keywords": [
+        "350ml",
+        "容量",
+        "有没有"
+      ],
+      "question": "保温杯有没有 350ml 的？",
+      "answer": "目前资料只有 500ml 黑色/白色，其他容量无法确认。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-05",
+      "category": "specification",
+      "keywords": [
+        "外壳",
+        "表面",
+        "工艺",
+        "喷涂",
+        "磨砂"
+      ],
+      "question": "白色保温杯是什么材质外壳/表面处理？",
+      "answer": "现有资料只说明 316 不锈钢与颜色，外壳工艺未说明，无法确认。",
+      "products": [
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-06",
+      "category": "specification",
+      "keywords": [
+        "测试条件",
+        "保温12小时",
+        "条件",
+        "标准"
+      ],
+      "question": "保温杯保温 12 小时是在什么测试条件下测的？",
+      "answer": "资料只写保温 12 小时，未写测试条件，无法确认。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    },
+    {
+      "id": "N-07",
+      "category": "specification",
+      "keywords": [
+        "保温",
+        "微波炉",
+        "加热",
+        "马克杯"
+      ],
+      "question": "陶瓷马克杯能保温吗？能进微波炉吗？",
+      "answer": "商品资料未说明保温与微波炉适用，无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "N-08",
+      "category": "specification",
+      "keywords": [
+        "印图案",
+        "改颜色",
+        "图案",
+        "其他定制",
+        "logo"
+      ],
+      "question": "陶瓷马克杯除了刻字还能印图案/改颜色吗？",
+      "answer": "资料只提到刻字定制，其他定制方式无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "N-09",
+      "category": "specification",
+      "keywords": [
+        "认证",
+        "食品级",
+        "安全认证",
+        "检测"
+      ],
+      "question": "陶瓷马克杯有食品级认证吗？",
+      "answer": "商品资料未提到认证信息，无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "N-10",
+      "category": "specification",
+      "keywords": [
+        "检测报告",
+        "食品接触",
+        "安全检测",
+        "报告"
+      ],
+      "question": "保温杯有食品接触安全检测报告吗？",
+      "answer": "商品资料未说明检测，无法确认。",
+      "products": [
+        "P-8",
+        "P-9"
+      ]
+    }
+  ]
 }
