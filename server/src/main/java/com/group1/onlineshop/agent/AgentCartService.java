@@ -195,10 +195,21 @@ public class AgentCartService {
         return result;
     }
 
-    /** 解析协议商品 id：本组商品 id 为数字，直接解析；非数字返回 null。 */
+    /**
+     * 解析协议商品 id：兼容 feed 标准 id「P-1002」与数字 id「1002」（与
+     * {@code AgentFeedProductAdapter.parseFeedId} 保持一致）；其余视为非法返回 null。
+     */
     private Long parseProductId(String id) {
+        if (id == null) {
+            return null;
+        }
+        String raw = id.trim();
+        if (raw.startsWith("P-")) {
+            raw = raw.substring("P-".length());
+        }
         try {
-            return Long.parseLong(id.trim());
+            long value = Long.parseLong(raw);
+            return value > 0 ? value : null;
         } catch (NumberFormatException e) {
             return null;
         }
