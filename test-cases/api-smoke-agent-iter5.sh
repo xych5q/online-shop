@@ -60,6 +60,15 @@ check "无 key 返 401" "$code" "401"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" -H "API-Version: 2026-01-01" "$BASE/api/agent/feed?page=1&size=50")
 check "错版本返 400" "$code" "400"
 
+# ---------------------------------------------------------------- feed
+echo "== 2.1 feed 分页与字段 =="
+code=$(curl -s -o "$OUT/feed.json" -w '%{http_code}' -H "Authorization: Bearer $KEY" -H "API-Version: $VER" "$BASE/api/agent/feed?page=1&size=50")
+check "feed 返 200" "$code" "200"
+has_products=$(grep -o '"products":\[' "$OUT/feed.json" | head -1)
+check "feed 返回 products 数组" "$([ -n "$has_products" ] && echo yes || echo no)" "yes"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" -H "API-Version: $VER" "$BASE/api/agent/feed?page=0&size=50")
+check "feed 非法分页 page=0 返 400" "$code" "400"
+
 # ---------------------------------------------------------------- Cart
 echo "== 3. Cart 四端点 =="
 # 取一个在售且有库存的商品 id
@@ -110,8 +119,8 @@ check "chat 缺 session_id 返 400" "$code" "400"
 RESP=$(curl -s -X POST -H "Authorization: Bearer $KEY" -H "API-Version: $VER" \
   -H "Idempotency-Key: $(ik)" -H "Content-Type: application/json" \
   -d '{"session_id":"s-1","question":"能刻字吗"}' "$BASE/api/agent/chat")
-has_prods=$(echo "$RESP" | grep -o '"products":\[\]' | head -1)
-check "chat 返回空 products 数组" "$([ -n "$has_prods" ] && echo yes || echo no)" "yes"
+has_prods=$(echo "$RESP" | grep -o '"products":\[' | head -1)
+check "chat 返回 products 数组（命中语料含关联商品）" "$([ -n "$has_prods" ] && echo yes || echo no)" "yes"
 
 # ---------------------------------------------------------------- 汇总
 echo
