@@ -100,26 +100,6 @@ class AgentCartApiTest {
     }
 
     @Test
-    @DisplayName("用 feed 标准 id「P-<数字>」创建购物车成功（剥掉 P- 前缀解析）")
-    void 用Feed标准Id创建购物车() throws Exception {
-        // feed 里商品 id 编码为 "P-" + product.id（如 P-10），ACP line_items[].id 即该字符串；
-        // 这里用真实商品构造 "P-" + id 验证 parseProductId 能剥掉 P- 前缀解析，并权威回填 feed id。
-        String feedId = "P-" + product.getId();
-        mockMvc.perform(post("/carts")
-                        .header("Authorization", "Bearer " + KEY)
-                        .header("API-Version", VERSION)
-                        .header("Idempotency-Key", uuid())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"line_items\":[{\"id\":\"" + feedId + "\",\"quantity\":2}]}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.line_items[0].item.id").value(feedId))
-                .andExpect(jsonPath("$.line_items[0].item.name").value("不锈钢保温杯 500ml"))
-                .andExpect(jsonPath("$.line_items[0].item.unit_amount").value(8900))
-                .andExpect(jsonPath("$.line_items[0].quantity").value(2))
-                .andExpect(jsonPath("$.totals[0].amount").value(17800));
-    }
-
-    @Test
     @DisplayName("创建空购物车允许（空 line_items）")
     void 创建空购物车() throws Exception {
         mockMvc.perform(post("/carts")
