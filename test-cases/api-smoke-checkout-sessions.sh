@@ -21,7 +21,8 @@
 # 用法（先起服务）：
 #   cd test-cases && BASE=http://localhost:8080 KEY='...' bash api-smoke-checkout-sessions.sh
 #
-# 环境变量：BASE（默认 http://localhost:8080）、KEY（API Key）、DB_USER、DB_PASSWORD
+# 环境变量：BASE（默认 http://localhost:8080）、KEY（API Key）、
+#   DB_NAME（默认 onlineshop）、DB_USER、DB_PASSWORD
 # 退出码：全部通过 0，存在失败 1；末行输出「通过 N 项，失败 M 项」。
 # ============================================================================
 
@@ -29,6 +30,7 @@ set -u
 
 BASE="${BASE:-http://localhost:8080}"
 KEY="${KEY:-}"
+DB_NAME="${DB_NAME:-onlineshop}"
 VER="2026-11-19"
 OUT="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}")"
 
@@ -59,18 +61,24 @@ req() {
 jget() { # jget <json字段> [文件] —— 仅提取简单字符串/数字值
   grep -o "\"$1\":\(\"[^\"]*\"\|[0-9][0-9]*\)" "${2:-$OUT/resp}" | head -1 | sed 's/.*://;s/"//g'
 }
+# mysql_q [mysql 选项...]：空密码时不能传 -p，否则 mysql 会等待交互输入导致挂起
+mysql_q() {
+  local -a args=(-h 127.0.0.1 -u "${DB_USER:-root}" -N)
+  [ -n "${DB_PASSWORD:-}" ] && args+=("-p${DB_PASSWORD}")
+  mysql "${args[@]}" "$@" 2>/dev/null
+}
 
 echo "==> ACP 结算会话端到端自测（BASE=$BASE）"
 
 # 取一个在售且有库存的商品及其库存、单价（元）
-read -r PID STOCK PRICE < <(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT id, stock, price FROM onlineshop.product WHERE status='ON_SALE' AND stock>0 ORDER BY id LIMIT 1" \
+read -r PID STOCK PRICE < <(mysql_q \
+  -e "SELECT id, stock, price FROM ${DB_NAME}.product WHERE status='ON_SALE' AND stock>0 ORDER BY id LIMIT 1" \
   2>/dev/null)
 FEED="P-$PID"
 # 元 → 整数分（四舍五入，与 CheckoutSessionService.toFen 一致）
 UNIT_EXPECT=$(awk -v p="${PRICE:-0}" 'BEGIN{printf "%d", int(p*100 + 0.5)}')
-OFF_PID=$(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT id FROM onlineshop.product WHERE status='OFF_SHELF' ORDER BY id LIMIT 1" 2>/dev/null)
+OFF_PID=$(mysql_q \
+  -e "SELECT id FROM ${DB_NAME}.product WHERE status='OFF_SHELF' ORDER BY id LIMIT 1" 2>/dev/null)
 
 if [ -z "$PID" ]; then
   echo "  [SKIP] 未找到在售有库存商品，无法执行结算会话用例"
@@ -132,8 +140,8 @@ req POST "/checkout_sessions/$STOCK_ID/complete" "{\"buyer\":{\"phone\":\"$PHONE
 check "超库存 complete 返 409" "$(cat "$OUT/code")" "409"
 check "错误码 STOCK_NOT_ENOUGH" "$(jget code)" "STOCK_NOT_ENOUGH"
 check "param 指向 quantity" "$(jget param)" '$.line_items[0].quantity'
-NOW_STOCK=$(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT stock FROM onlineshop.product WHERE id=$PID" 2>/dev/null)
+NOW_STOCK=$(mysql_q \
+  -e "SELECT stock FROM ${DB_NAME}.product WHERE id=$PID" 2>/dev/null)
 check "库存未变化（整单回滚）" "$NOW_STOCK" "$STOCK"
 req GET "/checkout_sessions/$STOCK_ID" "" ""
 check "失败后会话仍 in_progress" "$(jget status)" "in_progress"
@@ -151,8 +159,8 @@ check "complete 返 200" "$(cat "$OUT/code")" "200"
 check "状态 completed" "$(jget status)" "completed"
 check "order 带 checkout_session_id" "$(grep -c "\"checkout_session_id\":\"$SID\"" "$OUT/resp")" "1"
 check "order 带 permalink_url" "$(grep -c '"permalink_url":"[^"]*pay.html?orderId=' "$OUT/resp")" "1"
-AFTER_STOCK=$(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT stock FROM onlineshop.product WHERE id=$PID" 2>/dev/null)
+AFTER_STOCK=$(mysql_q \
+  -e "SELECT stock FROM ${DB_NAME}.product WHERE id=$PID" 2>/dev/null)
 check "库存按数量扣减 2" "$AFTER_STOCK" "$((STOCK - 2))"
 
 # 同 key 重放：C5-1 商户级幂等缓存返回 200 + Idempotent-Replayed
@@ -164,8 +172,8 @@ check "同 key 重放带 Idempotent-Replayed 头" "$(grep -ci 'Idempotent-Replay
 req POST "/checkout_sessions/$SID/complete" "$COMPLETE_BODY" "$(ik)"
 check "换 key 重复 complete 返 409" "$(cat "$OUT/code")" "409"
 check "order 仍在响应中" "$(grep -c '"checkout_session_id":"'$SID'"' "$OUT/resp")" "1"
-check "库存未二次扣减" "$(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT stock FROM onlineshop.product WHERE id=$PID" 2>/dev/null)" "$((STOCK - 2))"
+check "库存未二次扣减" "$(mysql_q \
+  -e "SELECT stock FROM ${DB_NAME}.product WHERE id=$PID" 2>/dev/null)" "$((STOCK - 2))"
 
 # ---------------------------------------------------------------- W5-3 cancel
 echo "== 5. cancel 与两层状态机 =="
@@ -180,8 +188,8 @@ CSID=$(curl -s --noproxy '*' -H "Authorization: Bearer $KEY" -H "API-Version: $V
 req POST "/checkout_sessions/$CSID/cancel" "" "$(ik)"
 check "进行中会话 cancel 返 200" "$(cat "$OUT/code")" "200"
 check "状态 canceled" "$(jget status)" "canceled"
-check "cancel 不碰库存" "$(mysql -h 127.0.0.1 -u "${DB_USER:-root}" -p"${DB_PASSWORD:-}" -N \
-  -e "SELECT stock FROM onlineshop.product WHERE id=$PID" 2>/dev/null)" "$((STOCK - 2))"
+check "cancel 不碰库存" "$(mysql_q \
+  -e "SELECT stock FROM ${DB_NAME}.product WHERE id=$PID" 2>/dev/null)" "$((STOCK - 2))"
 
 echo
 echo "==> 通过 $PASS 项，失败 $FAIL 项"
