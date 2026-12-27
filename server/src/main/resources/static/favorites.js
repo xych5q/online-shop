@@ -144,8 +144,8 @@ async function loadFavorites() {
     renderList(items);
     const unavailable = items.filter((it) => !it.available).length;
     $('#favNote').textContent = unavailable
-      ? `共 ${items.length} 件收藏，其中 ${unavailable} 件已下架或售罄（保留在列表中并标注，不可购买）。收藏页只用于回看与进入详情，不提供直接下单或加入购物车入口。`
-      : `共 ${items.length} 件收藏。收藏页只用于回看与进入详情，不提供直接下单或加入购物车入口。`;
+      ? `共 ${items.length} 件收藏，其中 ${unavailable} 件已下架或售罄`
+      : `共 ${items.length} 件收藏`;
   } catch (e) {
     if (e.status === 401) {
       clearBuyerSession();

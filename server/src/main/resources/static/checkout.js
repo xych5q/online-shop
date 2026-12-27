@@ -43,22 +43,19 @@ function renderPriceBreakdown() {
     ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折`
     : `${lv.label} · 无折扣`;
   const shipTxt = q.freeShipping
-    ? `已满 ￥${cfg.freeShippingThreshold} 免运费`
-    : `未满 ￥${cfg.freeShippingThreshold}，收 ￥${cfg.shippingFee.toFixed(2)}`;
+    ? '免运费'
+    : `收 ￥${cfg.shippingFee.toFixed(2)}`;
   const rows = [
     ['商品金额', `￥${fmtPrice(q.goodsAmount)}`, ''],
     [`会员折扣（${offTxt}）`, q.memberDiscount > 0 ? `−￥${fmtPrice(q.memberDiscount)}` : '￥0.00', q.memberDiscount > 0 ? 'pb-minus' : ''],
-    [`新客首单立减${firstOrder ? '' : '（仅新客首单可享）'}`, firstOrder ? `−￥${fmtPrice(q.firstOrderDiscount)}` : '不适用', firstOrder ? 'pb-minus' : 'pb-muted'],
-    [`运费（满 ￥${cfg.freeShippingThreshold} 免运费）`, `￥${fmtPrice(q.shippingFee)}（${shipTxt}）`, ''],
+    [`新客首单立减`, firstOrder ? `−￥${fmtPrice(q.firstOrderDiscount)}` : '不适用', firstOrder ? 'pb-minus' : 'pb-muted'],
+    [`运费`, `￥${fmtPrice(q.shippingFee)}（${shipTxt}）`, ''],
   ];
   return `
     <div class="price-breakdown">
       <div class="pb-title">金额明细</div>
       ${rows.map(([k, v, cls]) => `<div class="pb-row ${cls}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
       <div class="pb-row pb-total"><span>预计应付</span><b>￥${fmtPrice(q.payable)}</b></div>
-      <div class="pb-note">${pricingKnown
-        ? '按当前会员等级与首单规则预估，最终以下单结果为准。'
-        : '未获取到会员信息，按普通客户、非首单预估，最终以下单结果为准。'}</div>
     </div>`;
 }
 
@@ -221,7 +218,7 @@ async function placeOrder() {
       ? `商品金额 ￥${fmtPrice(q.goodsAmount)}`
         + (q.memberDiscount > 0 ? ` − 会员折扣 ￥${fmtPrice(q.memberDiscount)}` : '')
         + (q.firstOrderDiscount > 0 ? ` − 新客首单 ￥${fmtPrice(q.firstOrderDiscount)}` : '')
-        + (q.shippingFee > 0 ? ` + 运费 ￥${fmtPrice(q.shippingFee)}` : `（已满 ￥${J4.pricingConfig().freeShippingThreshold}，免运费）`)
+        + (q.shippingFee > 0 ? ` + 运费 ￥${fmtPrice(q.shippingFee)}` : ' + 免运费')
         + ` = 实付 ￥${fmtPrice(q.payable)}<br>`
       : '';
     $('#checkoutBody').innerHTML = `

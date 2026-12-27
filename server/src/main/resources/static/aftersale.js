@@ -31,7 +31,7 @@ function renderMember() {
   const key = String(m.key || 'REGULAR').toLowerCase();
   $('#memberLine').innerHTML = `<span class="mem-badge mem-${J4.esc(key)}">${J4.esc(m.label)}</span> <span class="mem-item">售后无忧期 <b>${m.afterSaleDays} 天</b></span>`;
   $('#windowHint').innerHTML =
-    `仅「交易完成」的订单项可以申请售后。${J4.esc(m.label)}的售后有效期是交易完成后 <b>${m.afterSaleDays}</b> 天，超期后申请按钮会被前端拦截。`;
+    `可申请售后的订单项会在下方列出。${J4.esc(m.label)}的售后有效期为交易完成后 <b>${m.afterSaleDays}</b> 天。`;
 }
 
 /* 截止时间 = 交易完成时间（缺失时退化为下单时间）+ 会员等级天数 */

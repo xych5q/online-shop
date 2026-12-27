@@ -42,12 +42,12 @@ const J4Enum = {
   order: {
     order: ['PLACED', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'PREPARED', 'SHIPPING', 'COMPLETED', 'CANCELLED'],
     meta: {
-      PLACED: { label: '客户下单', cls: 'st-placed', actions: ['cancel'], note: '系统即将进入待支付' },
-      PENDING_PAYMENT: { label: '待支付', cls: 'st-pending', actions: ['pay', 'cancel'], note: '支付成功前可换渠道、失败可重试' },
-      PAID: { label: '已支付', cls: 'st-paid', actions: ['cancel', 'logistics'], note: '等待商家确认；取消将原路退款' },
-      CONFIRMED: { label: '商家确认', cls: 'st-confirmed', actions: ['cancel', 'logistics'], note: '商家已接单；取消将原路退款' },
-      PREPARED: { label: '备货完成', cls: 'st-prepared', actions: ['cancel', 'logistics'], note: '等待商家发货；取消将原路退款' },
-      SHIPPING: { label: '开始发货', cls: 'st-shipping', actions: ['receipt', 'logistics'], note: '已发货，不可取消，收货后请确认收货' },
+      PLACED: { label: '客户下单', cls: 'st-placed', actions: ['cancel'], note: '' },
+      PENDING_PAYMENT: { label: '待支付', cls: 'st-pending', actions: ['pay', 'cancel'], note: '' },
+      PAID: { label: '已支付', cls: 'st-paid', actions: ['cancel', 'logistics'], note: '等待商家确认' },
+      CONFIRMED: { label: '商家确认', cls: 'st-confirmed', actions: ['cancel', 'logistics'], note: '商家已接单' },
+      PREPARED: { label: '备货完成', cls: 'st-prepared', actions: ['cancel', 'logistics'], note: '等待商家发货' },
+      SHIPPING: { label: '开始发货', cls: 'st-shipping', actions: ['receipt', 'logistics'], note: '已发货，收货后请确认收货' },
       COMPLETED: { label: '交易完成', cls: 'st-completed', actions: ['aftersale', 'logistics'], note: '可申请售后' },
       CANCELLED: { label: '已取消', cls: 'st-cancelled', actions: [], note: '该订单已取消' },
     },
@@ -100,9 +100,9 @@ const J4Enum = {
   resultType: {
     order: ['RETURN', 'REFUND', 'EXCHANGE'],
     meta: {
-      RETURN: { label: '退货', hint: '退货：回补库存，但不自动重新上架；订单状态不变。' },
-      REFUND: { label: '退款', hint: '退款：按订单项实付金额原路部分退回，运费不参与退款；不回补库存。' },
-      EXCHANGE: { label: '换货', hint: '换货：无库存与资金动作；订单状态不变。' },
+      RETURN: { label: '退货', hint: '' },
+      REFUND: { label: '退款', hint: '' },
+      EXCHANGE: { label: '换货', hint: '' },
     },
   },
 

@@ -153,14 +153,14 @@ function buyStateOf(p) {
         badge: '<span class="badge paused">暂停接单</span>',
         btn: '卖家已暂停接单',
         disabled: true,
-        note: '迭代 2 遗留冻结商品，暂不可购买；可收藏后留意上架状态。',
+        note: '卖家已暂停接单，暂不可购买。',
       };
     }
     return {
       badge: '<span class="badge frozen">交易中</span>',
       btn: '加入购物车',
       disabled: false,
-      note: '迭代 2 遗留交易中商品，仍可加入购物车；新交易一律通过订单完成。',
+      note: '交易中，仍可加入购物车。',
     };
   }
   return { badge: '', btn: '加入购物车', disabled: false, note: '' };
@@ -225,7 +225,6 @@ function renderDetail(p) {
           <button class="btn btn-primary" id="buyBtn" ${st.disabled ? 'disabled' : ''}>${st.btn}</button>
           <button class="btn btn-outline" id="favBtn">加入收藏</button>
         </div>
-        <div class="hint-banner" id="buyHint"${st.note || st.disabled ? ' style="display:none"' : ''}>加入购物车不校验库存也不扣库存，数量与结算在购物车页完成；未登录时先跳登录页</div>
         ${custom ? `<div class="custom-banner" id="customBanner"><span class="custom-icon">✎</span><div><strong>定制商品</strong><div>该商品支持定制（刻字/个性化），下单时请在备注中写明定制内容；定制订单工期将相应增加。</div></div></div>` : ''}
         ${st.note ? `<div class="deal-banner">${st.note}</div>` : ''}
       </div>
