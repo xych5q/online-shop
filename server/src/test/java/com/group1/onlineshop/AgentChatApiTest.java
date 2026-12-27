@@ -16,8 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Agent+ 阶段 4 商家智能体（J5-2）接口测试。
  *
- * <p>覆盖参数校验（T15）与无 key 降级（T14）。智谱 GLM 真实调用需环境变量
- * {@code ZHIPU_API_KEY}，单测不依赖真实 key：未配 key 时验证返回明确的
+ * <p>覆盖参数校验（T15）与无 key 降级（T14）。DeepSeek 真实调用需环境变量
+ * {@code DEEPSEEK_API_KEY}，单测不依赖真实 key：未配 key 时验证返回明确的
  * 「暂时无法回答」降级提示；{@code products} 反映语料检索命中的关联商品
  * （不省略字段），与模型是否可用无关。
  */
@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
         "app.agent.api-key=test-agent-key",
-        "app.agent.zhipu-api-key="
+        "app.agent.deepseek-api-key="
 })
 class AgentChatApiTest {
 
@@ -64,7 +64,7 @@ class AgentChatApiTest {
     }
 
     @Test
-    @DisplayName("未配置智谱 key 时返回降级提示，products 反映检索命中的关联商品")
+    @DisplayName("未配置 DeepSeek key 时返回降级提示，products 反映检索命中的关联商品")
     void 无key降级() throws Exception {
         mockMvc.perform(post("/api/agent/chat")
                         .header("Authorization", "Bearer " + KEY)
@@ -77,6 +77,5 @@ class AgentChatApiTest {
                 .andExpect(jsonPath("$.products").isArray())
                 .andExpect(jsonPath("$.products").isNotEmpty())
                 .andExpect(jsonPath("$.products").value(org.hamcrest.Matchers.hasItem("P-10")));
-
     }
 }
