@@ -46,7 +46,6 @@
       <div>
         <label>订单项编号</label>
         <input type="text" id="fItemNo" readonly>
-        <div class="hint">只读带入，由所选订单项决定，客户不可修改。</div>
       </div>
       <div>
         <label>标题<span class="req">*</span></label>
@@ -61,10 +60,9 @@
       <div>
         <label>凭证图片</label>
         <input type="file" id="fImages" accept="image/jpeg,image/png" multiple>
-        <div class="hint">选填，最多 3 张，单张不超过 2MB；仅支持 JPG / PNG（与后端校验一致）。本页做张数、大小与类型校验和本地预览，当前提交凭证文件名。</div>
         <div class="img-thumbs" id="imgThumbs"></div>
       </div>
-      <div class="as-type-note">处理结果（退货 / 退款 / 换货）由商家受理时判定，客户不选类型。</div>
+      <div class="as-type-note">处理结果（退货 / 退款 / 换货）由商家受理时判定。</div>
       <div class="error" id="formError"></div>
       <div class="actions" style="margin-top:0">
         <button type="button" class="btn btn-primary" id="submitBtn">提交售后申请</button>

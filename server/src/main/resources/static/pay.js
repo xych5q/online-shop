@@ -25,7 +25,6 @@ const state = {
    对不上就只展示「优惠合计」，不编造明细 */
 function renderPricePanel(o) {
   const b = J4.orderBreakdown(o, { memberLevel: state.memberLevel || 'REGULAR', firstOrder: state.firstOrder });
-  const cfg = J4.pricingConfig();
   const lv = b.memberLevel || J4Enum.memberLevel('REGULAR');
   const offTxt = lv.discount < 1 ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : `${lv.label} · 无折扣`;
   const rows = [];
@@ -33,16 +32,13 @@ function renderPricePanel(o) {
   if (b.matched) {
     if (b.memberDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>会员折扣（${J4.esc(offTxt)}）</span><b>−${J4.fmtMoney(b.memberDiscount)}</b></div>`);
     if (b.firstOrderDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>新客首单立减</span><b>−${J4.fmtMoney(b.firstOrderDiscount)}</b></div>`);
-    rows.push(`<div class="pb-row"><span>运费（满 ${J4.fmtMoney(cfg.freeShippingThreshold)} 免运费）</span><b>${b.freeShipping ? '￥0.00（免运费）' : J4.fmtMoney(b.shippingFee)}</b></div>`);
+    rows.push(`<div class="pb-row"><span>运费</span><b>${b.freeShipping ? '￥0.00' : J4.fmtMoney(b.shippingFee)}</b></div>`);
   } else {
     if (b.backendDiscount > 0) rows.push(`<div class="pb-row pb-minus"><span>优惠合计</span><b>−${J4.fmtMoney(b.backendDiscount)}</b></div>`);
     rows.push(`<div class="pb-row"><span>运费</span><b>${J4.fmtMoney(b.backendShipping)}</b></div>`);
   }
   rows.push(`<div class="pb-row pb-total"><span>应付</span><b>${J4.fmtMoney(o.totalAmount)}</b></div>`);
-  const note = !b.matched
-    ? '优惠按订单实付口径展示（订单接口未返回逐项明细时只显示合计）。'
-    : (b.firstOrderDiscount > 0 ? '已享新客首单立减，仅第一笔订单可享。' : '会员折扣与运费按当前会员等级展示。');
-  return `<div class="price-breakdown">${rows.join('')}<div class="pb-note">${J4.esc(note)}</div></div>`;
+  return `<div class="price-breakdown">${rows.join('')}</div>`;
 }
 
 function badge(status) {
@@ -86,7 +82,7 @@ function renderSummary() {
       <tbody>${lines}</tbody>
     </table>
     ${renderPricePanel(o)}
-    ${payable ? '' : `<div class="block-banner" style="margin-top:12px"><b>该订单当前不是「待支付」状态，不能发起支付。</b>支付成功后渠道固定、不可重复支付；如需查看订单请回订单页。</div>`}
+    ${payable ? '' : `<div class="block-banner" style="margin-top:12px"><b>该订单当前不是「待支付」状态，不能发起支付。</b></div>`}
   `;
   $('#payAmount').textContent = J4.fmtMoney(o.totalAmount);
   if (!payable) $('#channelCard').style.display = 'none';

@@ -757,7 +757,6 @@ body {
 .mem-badge.mem-gold { background: linear-gradient(120deg, #fdf3da, #f9e2ad); color: #8a5a00; border-color: #efd39b; }
 .mem-item { font-size: 13px; color: var(--text); white-space: nowrap; }
 .mem-item b { color: var(--primary-dark); font-weight: 700; }
-.mem-rule { font-size: 12px; color: var(--text-2); }
 .mem-tag {
   display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px;
   font-size: 12px; font-weight: 600; color: #b3261e; background: #fdeceb;

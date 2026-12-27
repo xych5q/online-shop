@@ -33,8 +33,7 @@
       <div>
         <label>卡号</label>
         <input type="text" id="cardNo" inputmode="numeric" autocomplete="off"
-               placeholder="演示占位，任意输入即可，不会提交真实卡号" maxlength="23">
-        <div class="hint">本输入框仅作演示占位：页面不校验、不提交、不保存任何卡号。</div>
+               placeholder="请输入卡号（模拟支付，不保存真实卡号）" maxlength="23">
       </div>
     </div>
     <div class="pay-ops" id="payOps">
@@ -46,7 +45,7 @@
     <div class="hint" style="margin-top:8px">
       <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
         <input type="checkbox" id="simulateFail" style="width:auto">
-        模拟一次支付失败（演示失败分支；真实模式下后端 MockPaymentAdapter 支持 simulateFailure，不影响成功路径）
+        模拟一次支付失败
       </label>
     </div>
   </div>

@@ -25,12 +25,10 @@ function renderMember() {
   const m = J4Enum.memberLevel(state.memberLevel);
   const key = String(m.key || 'REGULAR').toLowerCase();
   const off = m.discount < 1 ? `${(m.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : '原价（无折扣）';
-  const cfg = J4.pricingConfig();
   box.innerHTML = `
     <span class="mem-badge mem-${J4.esc(key)}">${J4.esc(m.label)}</span>
     <span class="mem-item">会员折扣 <b>${J4.esc(off)}</b></span>
-    <span class="mem-item">售后无忧期 <b>${m.afterSaleDays} 天</b></span>
-    <span class="mem-rule">满 ￥${cfg.freeShippingThreshold} 免运费 · 新客首单立减 ￥${cfg.firstOrderDiscount} · 等级按累计消费判定</span>`;
+    <span class="mem-item">售后无忧期 <b>${m.afterSaleDays} 天</b></span>`;
 }
 
 function statusBadge(status) {
@@ -77,7 +75,6 @@ function renderOrder(o, isFirstOrder) {
     memberLevel: state.memberLevel || 'REGULAR',
     firstOrder: !!isFirstOrder,
   });
-  const cfg = J4.pricingConfig();
   const lv = b.memberLevel || J4Enum.memberLevel('REGULAR');
   const offTxt = lv.discount < 1 ? `${lv.label} ${(lv.discount * 10).toFixed(1).replace(/\.0$/, '')} 折` : `${lv.label} · 无折扣`;
   const segs = [`<span class="op-seg">商品金额 <b>${J4.fmtMoney(b.goodsAmount)}</b></span>`];
@@ -88,7 +85,7 @@ function renderOrder(o, isFirstOrder) {
       segs.push(`<span class="op-seg op-minus">新客首单立减<b>−${J4.fmtMoney(b.firstOrderDiscount)}</b></span>`);
       firstTag = '<span class="order-tag">新客首单</span>';
     }
-    segs.push(`<span class="op-seg">运费 <b>${b.freeShipping ? `￥0.00<span class="op-sub">（满 ￥${cfg.freeShippingThreshold} 免运费）</span>` : J4.fmtMoney(b.shippingFee)}</b></span>`);
+    segs.push(`<span class="op-seg">运费 <b>${b.freeShipping ? '￥0.00' : J4.fmtMoney(b.shippingFee)}</b></span>`);
   } else {
     if (b.backendDiscount > 0) segs.push(`<span class="op-seg op-minus">优惠合计<b>−${J4.fmtMoney(b.backendDiscount)}</b></span>`);
     segs.push(`<span class="op-seg">运费 <b>${J4.fmtMoney(b.backendShipping)}</b></span>`);

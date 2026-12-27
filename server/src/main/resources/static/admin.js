@@ -270,7 +270,7 @@ function renderProductList() {
     </div>`).join('');
 
   card.innerHTML = `
-    <h2>商品列表 <span class="muted">共 ${productList.total} 件 · 按发布时间倒序</span>
+    <h2>商品列表 <span class="muted">共 ${productList.total} 件</span>
       <button class="btn btn-primary btn-sm" id="openPublish" style="margin-left:auto">＋ 发布新商品</button>
     </h2>
     <div class="pl-filter">
@@ -281,7 +281,7 @@ function renderProductList() {
       ? `<div class="pl-list">${rows}</div>`
       : '<div class="empty" style="padding:18px">没有符合条件的商品</div>'}
     <div class="pager">
-      <span>共 ${productList.total} 件 · 每页 ${productList.size} 条 · 第 ${productList.page} / ${productList.totalPages} 页</span>
+      <span>共 ${productList.total} 件 · 第 ${productList.page} / ${productList.totalPages} 页</span>
       <button class="btn btn-ghost btn-sm" id="plPrev" ${productList.page <= 1 ? 'disabled' : ''}>上一页</button>
       <button class="btn btn-ghost btn-sm" id="plNext" ${productList.page >= productList.totalPages ? 'disabled' : ''}>下一页</button>
     </div>
@@ -338,7 +338,7 @@ function renderPublishForm() {
   card.style.display = '';
   const leafReady = hasLeafCategory();
   card.innerHTML = `
-    <h2>发布新商品 <span class="muted">多件商品可同时发布，各自独立排队</span></h2>
+    <h2>发布新商品</h2>
     <div class="form" style="max-width:520px">
       <div>
         <label>商品名称<span class="req">*</span></label>
@@ -347,7 +347,6 @@ function renderPublishForm() {
       <div>
         <label>商品类别<span class="req">*</span></label>
         <select id="pCategory" ${leafReady ? '' : 'disabled'}>${leafOptionsHtml('')}</select>
-        <div class="hint">只能挂到二级类别${leafReady ? '' : '；当前还没有二级类别，请先到「类别管理」创建'}。</div>
       </div>
       <div>
         <label>库存（件）<span class="req">*</span></label>
@@ -364,14 +363,11 @@ function renderPublishForm() {
       <div>
         <label>商品图片（选填，最多 9 张，JPG / PNG，单张 ≤ 5MB，第一张为主图）</label>
         <input type="file" id="pImage" accept="image/jpeg,image/png" multiple style="padding:8px">
-        <div class="hint">可一次多选；第一张作为列表与详情页主图，其余按选择顺序在买家详情页缩略图里展示。</div>
       </div>
       <div>
         <label>商品详情（富文本，选填，支持 HTML，≤ 8000 字）</label>
         <textarea id="pRich" maxlength="8000" placeholder="可写 HTML，例如 &lt;b&gt;九成新&lt;/b&gt;、&lt;p&gt;无划痕&lt;/p&gt;、&lt;table&gt;参数表&lt;/table&gt;"></textarea>
-        <div class="hint">支持 p、b、img、ul、li、h1 至 h6、table 等标签，脚本与事件属性会被过滤；第一张图片请用上方商品图片上传。</div>
       </div>
-      <div class="hint">发布后商品名称 / 价格 / 描述不可修改，库存与类别可在下方详情中调整。</div>
       <div class="error" id="pError"></div>
       <div class="actions">
         <button class="btn btn-primary" id="pSubmit" ${leafReady ? '' : 'disabled'}>发布商品</button>
@@ -505,30 +501,27 @@ function renderDetail() {
        遗留意向数据仅作历史展示，交易推进一律走「订单管理」标签页 */
     dealInfo = `
       <div class="deal-banner">
-        🤝 历史交易对象（队首）：${esc(d.currentDeal.username || d.currentDeal.name || '—')} · ${esc(d.currentDeal.phone || '—')}
+        🤝 历史交易对象：${esc(d.currentDeal.username || d.currentDeal.name || '—')} · ${esc(d.currentDeal.phone || '—')}
         　<span class="muted">意向提交于 ${fmtTime(d.currentDeal.submittedAt)}</span>
       </div>
-      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">迭代 3 起交易通过「订单管理」推进状态，本条意向为迭代 2 遗留数据，仅作展示。</div>
     `;
   } else if (p.status === 'on_sale') {
     dealInfo = `
       <div class="actions">
         <button class="btn btn-ghost" id="offshelfBtn">手动下架</button>
       </div>
-      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">买家通过购物车下单后，订单状态在「订单管理」中推进。</div>
     `;
   } else if (p.status === 'off_shelf' && p.offShelfReason === 'SOLD_OUT') {
     /* 售罄自动下架：不提供「重新上架」按钮——后端 onshelf 对售罄商品返回
        400「售罄商品请先补库存」，正确恢复路径是下方「库存与类别」补货 ≥ 1 自动回在售 */
     dealInfo = `
-      <div class="hint-banner">商品已售罄：仍留在本列表中，补货 ≥ 1 件即自动恢复在售（下方「库存与类别」可直接补货）。</div>
+      <div class="hint-banner">商品已售罄。</div>
     `;
   } else if (p.status === 'off_shelf') {
     dealInfo = `
       <div class="actions">
         <button class="btn btn-primary" id="onshelfBtn">重新上架</button>
       </div>
-      <div class="hint" style="margin-top:10px;color:var(--text-2);font-size:12px">已下架商品进入历史记录，重新上架后回到在售列表。</div>
     `;
   }
 
@@ -614,7 +607,7 @@ function renderDetail() {
         </tr>`
       : '';
     queueCard.innerHTML = `
-      <h2>意向购买人 <span class="muted">按提交时间正序 · 先到先得 · 卖家不可自选交易对象</span></h2>
+      <h2>意向购买人</h2>
       <table class="table">
         <thead><tr><th>位次</th><th>意向人</th><th>联系电话</th><th>意向提交时间</th><th>状态</th></tr></thead>
         <tbody>${dealRow}${rows}</tbody>
@@ -632,7 +625,7 @@ function renderDetail() {
   if (d.pendingFailed.length) {
     pendingCard.style.display = '';
     pendingCard.innerHTML = `
-      <h2>待处理：交易失败的买家 <span class="muted">确认「作废」或「重新排队」（重新排队将排到队尾）</span></h2>
+      <h2>待处理：交易失败的买家</h2>
       <table class="table">
         <thead><tr><th>意向人</th><th>联系电话</th><th>原提交时间</th><th>操作</th></tr></thead>
         <tbody>
@@ -695,7 +688,7 @@ function renderOps(data) {
   const catKnown = p.categoryId != null;
   card.style.display = '';
   card.innerHTML = `
-    <h2>库存与类别 <span class="muted">调整即时生效，可随时改回</span></h2>
+    <h2>库存与类别</h2>
     <div class="ops">
       <div class="ops-field">
         <label>库存（当前 ${p.stock == null ? 0 : p.stock} 件）</label>
@@ -706,9 +699,7 @@ function renderOps(data) {
         <input type="text" id="stockReason" maxlength="200" placeholder="调整原因（选填，如：补货 / 盘点）"
                ${stockLocked ? 'disabled' : ''}
                style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;font-family:inherit;background:#fbfcfe;outline:none;color:var(--text)">
-        <div class="ops-hint">${stockLocked
-          ? '已下架商品不可调整库存，请先在「历史记录」中重新上架。'
-          : '调到 0 → 商品转为「售罄」，仍留在商品列表；补货 ≥ 1 自动恢复在售。'}</div>
+        <div class="ops-hint">${stockLocked ? '该商品已下架' : ''}</div>
       </div>
       <div class="ops-field">
         <label>所属类别（当前 ${catKnown ? esc(categoryLabel(p.categoryId)) : '—'}）</label>
@@ -716,11 +707,7 @@ function renderOps(data) {
           <select id="catSelect" ${catLocked ? 'disabled' : ''}>${leafOptionsHtml(catKnown ? p.categoryId : '')}</select>
           <button class="btn btn-outline btn-sm" id="catSave" ${catLocked ? 'disabled' : ''}>保存类别</button>
         </div>
-        <div class="ops-hint">${catKnown
-          ? '只能挂到二级类别；新增类别请到「类别管理」。'
-          : (catLocked
-            ? '已下架商品不可改类别，请先在「历史记录」中重新上架。'
-            : '该商品尚未挂类别；选择一个二级类别并保存即可。')}</div>
+        <div class="ops-hint">${catKnown ? '' : (catLocked ? '该商品已下架' : '尚未挂类别')}</div>
       </div>
     </div>
     <div class="actions">
@@ -859,7 +846,7 @@ async function publishProduct() {
   const err = $('#pError');
   err.textContent = '';
   if (!name) return (err.textContent = '商品名称必填');
-  if (!categoryVal) return (err.textContent = '商品类别必填（只能挂到二级类别）');
+  if (!categoryVal) return (err.textContent = '商品类别必填');
   const stockNum = Number(stockVal);
   if (!Number.isInteger(stockNum) || stockNum < 1) return (err.textContent = '库存必须大于或等于 1');
   const priceNum = Number(price);
@@ -943,7 +930,7 @@ function renderHistory(data) {
     return;
   }
   card.innerHTML = `
-    <h2>历史商品 <span class="muted">已下架档案 · 只读，不可修改；可「重新上架」恢复在售</span></h2>
+    <h2>历史商品 <span class="muted">已下架档案 · 只读</span></h2>
     <table class="table">
       <thead><tr><th>名称</th><th>价格</th><th>发布时间</th><th>下架时间</th><th>成交件数</th><th></th></tr></thead>
       <tbody>
@@ -1047,7 +1034,7 @@ function renderCategoryForm() {
   const card = $('#categoryFormCard');
   const parents = categoryTree.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   card.innerHTML = `
-    <h2>新增类别 <span class="muted">两级结构 · 同级不允许重名</span></h2>
+    <h2>新增类别</h2>
     <div class="form" style="max-width:520px">
       <div>
         <label>类别名称<span class="req">*</span></label>
@@ -1059,7 +1046,6 @@ function renderCategoryForm() {
           <option value="">（无 · 新建一级类别）</option>
           ${parents}
         </select>
-        <div class="hint">选「（无）」建一级类别；选某个一级类别则在其下建二级类别。</div>
       </div>
       <div class="error" id="catNewError"></div>
       <button class="btn btn-primary" id="catNewSubmit">新增类别</button>
@@ -1113,7 +1099,7 @@ function renderCategoryTree() {
     .join('');
 
   card.innerHTML = `
-    <h2>类别树 <span class="muted">共 ${categoryTree.length} 个一级 · ${leafCount} 个二级 · 有子类别或已挂商品时后端会拒绝删除</span></h2>
+    <h2>类别树 <span class="muted">共 ${categoryTree.length} 个一级 · ${leafCount} 个二级</span></h2>
     <div class="cat-tree">${nodes}</div>
   `;
   card.querySelectorAll('[data-act]').forEach((btn) => {
@@ -1266,7 +1252,7 @@ function renderCustomers() {
     .join('');
 
   card.innerHTML = `
-    <h2>客户 <span class="muted">共 ${customers.length} 位 · 按注册时间倒序 · 每页 ${CUSTOMER_PAGE_SIZE} 位</span></h2>
+    <h2>客户 <span class="muted">共 ${customers.length} 位</span></h2>
     <table class="table">
       <thead><tr><th>用户名</th><th>联系电话</th><th>会员等级</th><th>默认交易地点</th><th>注册时间</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
@@ -1399,7 +1385,7 @@ function renderOrders() {
 
   if (!orderList.items.length) {
     card.innerHTML = `
-      <h2>订单管理 <span class="muted">推进 · 发货 · 物流更新 · 取消；可批量取消未完成订单</span></h2>
+      <h2>订单管理</h2>
       <div class="order-filter">
         状态筛选
         <select id="orderStatusFilter">
@@ -1419,7 +1405,7 @@ function renderOrders() {
   }
 
   card.innerHTML = `
-    <h2>订单管理 <span class="muted">状态单向推进 · 备货完成后发货 → 物流四态单向更新（不提供回退） · 交易完成前（含开始发货）可取消 · 支持批量取消</span></h2>
+    <h2>订单管理</h2>
     <div class="order-filter">
       状态筛选
       <select id="orderStatusFilter">
@@ -1703,7 +1689,6 @@ function renderLogi(s) {
         <div>
           <label>新运单号</label>
           <input type="text" id="logiNewTrackingNo" maxlength="40" placeholder="输入新的运单号">
-          <div class="hint">运单号只能修改一次，修改后不可再改。</div>
         </div>
         <div class="error" id="logiError"></div>
         <div class="actions" style="margin-top:0">
@@ -1824,7 +1809,7 @@ function renderAfterSales() {
     </tr>`;
   }).join('');
   card.innerHTML = `
-    <h2>售后受理 <span class="muted">售后申请列表与处理结果录入</span></h2>
+    <h2>售后受理</h2>
     <div class="order-filter">
       状态筛选
       <select id="asStatusFilter">
@@ -1845,7 +1830,6 @@ function renderAfterSales() {
       <button class="btn btn-ghost btn-sm" id="asPrev" ${afterSaleList.page <= 1 ? 'disabled' : ''}>上一页</button>
       <button class="btn btn-ghost btn-sm" id="asNext" ${afterSaleList.page >= totalPages ? 'disabled' : ''}>下一页</button>
     </div>
-    <div class="hint" style="margin-top:10px">处理结果类型：退货 / 退款 / 换货。退货回补库存且不自动重新上架；退款按订单项实付金额原路退回（不含运费）；换货无库存和资金动作。处理结果不影响订单状态。</div>
   `;
   const sel = $('#asStatusFilter');
   if (sel) sel.addEventListener('change', () => {
@@ -1884,7 +1868,7 @@ function openAsResultModal(id) {
   const row = afterSaleList.items.find((x) => String(x.afterSaleId) === String(id));
   $('#asResultTitle').textContent = '录入处理结果' + (row && row.afterSaleNo ? ' · ' + row.afterSaleNo : '');
   $('#asResultType').innerHTML = J4Enum.resultType.order
-    .map((k) => `<option value="${k}">${J4Enum.resultType.meta[k].label}（${k}）</option>`).join('');
+    .map((k) => `<option value="${k}">${J4Enum.resultType.meta[k].label}</option>`).join('');
   $('#asResultHint').textContent = J4Enum.resultType.meta.RETURN.hint;
   $('#asResultText').value = '';
   $('#asResultCount').textContent = '0';
