@@ -47,7 +47,7 @@
 - 需求：[需求规格说明书](https://github.com/xych5q/online-shop/wiki/需求规格说明书)（Wiki）｜ [docs/requirements](docs/requirements/)
 - Agent+ 设计：[Agent+智能体架构升级-设计文档](https://github.com/xych5q/online-shop/wiki/Agent%2B%E6%99%BA%E8%83%BD%E4%BD%93%E6%9E%B6%E6%9E%84%E5%8D%87%E7%BA%A7-%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3)（Wiki）｜ [接口设计v4（迭代4）](https://github.com/xych5q/online-shop/wiki/接口设计v4（迭代4）)
 - 测试：[Agent+ 接口冒烟脚本](test-cases/api-smoke-agent-iter5.sh) ｜ [测试执行手册](https://github.com/xych5q/online-shop/wiki/测试执行手册)（Wiki）
-- 构建与部署：[构建手册](build/构建手册.md) ｜ [部署手册](deploy/部署手册.md) ｜ [常开云服务器部署](deploy/cloud/README.md) ｜ [Wiki 版](https://github.com/xych5q/online-shop/wiki/构建与部署手册)
+- 构建与部署：[Wiki 构建与部署手册](https://github.com/xych5q/online-shop/wiki/构建与部署手册) ｜ [常开云服务器部署](deploy/cloud/README.md) ｜ 迭代 2 归档：[构建手册](build/构建手册.md)、[部署手册](deploy/部署手册.md)
 - 成果验收：[阶段性成果验收](https://github.com/xych5q/online-shop/wiki/阶段性成果验收) ｜ [第5次成果验收](https://github.com/xych5q/online-shop/wiki/第5次成果验收)
 - 协作规范：[CONTRIBUTING.md](CONTRIBUTING.md)
 
