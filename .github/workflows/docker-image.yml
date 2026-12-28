@@ -134,6 +134,15 @@ jobs:
             sleep 2
           done
           docker logs --tail 50 shop || true
+          # 冒烟脚本用本地 mysql 客户端取在售商品；runner 未装客户端时转发到 shop-mysql 容器
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/mysql" <<'MYSQL_WRAP'
+          #!/usr/bin/env bash
+          exec docker exec shop-mysql mysql "$@"
+          MYSQL_WRAP
+          chmod +x "$RUNNER_TEMP/bin/mysql"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          export DB_USER=root DB_PASSWORD=root_pwd
           BASE=http://localhost:8080 KEY=g1-agent-ae48aabf37d76ce596ba06ad bash test-cases/api-smoke-agent-iter5.sh
 
       - name: 导出镜像 tar
