@@ -19,6 +19,8 @@ import java.util.Map;
  * <pre>
  * POST /api/buyers/register   注册（无鉴权）
  * POST /api/buyers/login      登录（无鉴权）
+ * POST /api/buyers/send-code  手机号登录验证码（无鉴权，D5-2）
+ * POST /api/buyers/login-by-code 手机号 + 验证码登录（无鉴权，D5-2）
  * POST /api/buyers/logout     退出登录（买家登录态）
  * GET  /api/buyers/me         当前登录买家（买家登录态）
  * GET  /api/buyers/history    我的历史（买家登录态，10 条/页）
@@ -72,6 +74,25 @@ public class BuyerController {
     @PostMapping("/api/buyers/login")
     public Map<String, Object> login(@RequestBody Map<String, Object> body) {
         return buyerService.login(str(body.get("username")), str(body.get("password")));
+    }
+
+    /**
+     * 手机号验证码（D5-2 / T17）：入参 {phone}。
+     * 演示环境返回 demoCode 并打印到服务端日志，方便课程演示；生产应接入短信网关且不返回验证码。
+     */
+    @PostMapping("/api/buyers/send-code")
+    public Map<String, Object> sendCode(@RequestBody(required = false) Map<String, Object> body) {
+        return buyerService.sendLoginCode(body == null ? null : str(body.get("phone")));
+    }
+
+    /**
+     * 手机号 + 验证码登录（D5-2 / T17）：入参 {phone,code}。
+     * 未注册手机号按 D5-1 身份锚自动建号；成功后返回 {token,username}。
+     */
+    @PostMapping("/api/buyers/login-by-code")
+    public Map<String, Object> loginByCode(@RequestBody(required = false) Map<String, Object> body) {
+        return buyerService.loginByCode(body == null ? null : str(body.get("phone")),
+                body == null ? null : str(body.get("code")));
     }
 
     /** 退出登录（FR-D2）：清空 token，成功返回 {ok:true}。未登录抛 401「未登录或登录已失效」。 */

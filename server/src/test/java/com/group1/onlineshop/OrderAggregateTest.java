@@ -37,6 +37,11 @@ class OrderAggregateTest {
         o.setTotalAmount(new BigDecimal(amount));
         o.setStatus(status);
         o.setCreatedAt(LocalDateTime.now().minusHours(25));
+        o.setReceiverName("张三");
+        o.setReceiverPhone("13800000000");
+        o.setReceiverProvince("浙江省");
+        o.setReceiverCity("杭州市");
+        o.setReceiverDetail("测试地址 1 号");
         return o;
     }
 

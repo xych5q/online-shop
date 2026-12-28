@@ -270,6 +270,7 @@ class OrderServiceTest {
     void 推进逐级单向至交易完成() {
         Map<String, Object> placed = orderService.placeOrder(TOKEN_A, items(item(p1, 2)));
         long orderId = ((Number) placed.get("orderId")).longValue();
+        setTestShippingAddress(orderId);
         int stockBefore = productRepository.findById(p1).orElseThrow().getStock();
 
         assertEquals("PAID", orderService.pay(TOKEN_A, orderId, "支付宝", false).get("status"));
@@ -511,6 +512,7 @@ class OrderServiceTest {
      */
     private long advanceTo(Long productId, int quantity, int steps) {
         long orderId = placed(TOKEN_A, item(productId, quantity));
+        setTestShippingAddress(orderId);
         orderService.pay(TOKEN_A, orderId, "支付宝", false);
         for (int i = 0; i < Math.min(steps, 2); i++) {
             orderService.advance(TOKEN_S, orderId);
@@ -522,5 +524,15 @@ class OrderServiceTest {
             orderService.confirmReceipt(TOKEN_A, orderId);
         }
         return orderId;
+    }
+
+    /** D5-2：发货前必须先有有效收货地址；既有订单流转用例用此夹具补齐。 */
+    private void setTestShippingAddress(long orderId) {
+        orderService.updateShippingAddress(TOKEN_A, orderId, Map.of(
+                "receiver", "买家A",
+                "phone", "13800000001",
+                "province", "浙江省",
+                "city", "杭州市",
+                "detail", "测试地址 1 号"));
     }
 }

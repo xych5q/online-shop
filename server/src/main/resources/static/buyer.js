@@ -204,9 +204,9 @@ async function loadList() {
     const items = (data.items || []).filter((p) => !(p.status === 'frozen' && p.frozenBy === 'manual'));
     const grid = $('#productGrid');
     const label = currentLabel();
-    /* 提示文案（US-16 线框图右侧注释）：总数 + 每页条数 + 排序口径 */
+    /* 提示文案：筛选结果 + 总数 */
     $('#listHint').textContent =
-      (label ? `筛选：${label} · ` : '') + `共 ${data.total || 0} 条 · 每页 ${state.pageSize} 条 · 按发布时间倒序`;
+      (label ? `筛选：${label} · ` : '') + `共 ${data.total || 0} 条`;
     if (!items.length) {
       grid.innerHTML = '';
       $('#listEmpty').style.display = 'block';
@@ -325,7 +325,6 @@ async function loadMemberBar() {
       <span class="mem-badge mem-${esc(lv.key.toLowerCase())}">${esc(lv.label)}</span>
       <span class="mem-item">会员折扣 <b>${esc(off)}</b></span>
       <span class="mem-item">售后无忧期 <b>${lv.afterSaleDays} 天</b></span>
-      <span class="mem-rule">满 ￥${cfg.freeShippingThreshold} 免运费 · 银卡 95 折 / 金卡 9 折 · 等级按累计消费判定</span>
       ${isNew ? `<span class="mem-tag">新客首单立减 ￥${cfg.firstOrderDiscount} 可用</span>` : ''}`;
     box.hidden = false;
   } catch (e) {

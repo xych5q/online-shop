@@ -40,9 +40,8 @@ function renderList() {
           ${a.defaultAddress ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-default="${J4.esc(a.id)}">设为默认</button>`}
           <button type="button" class="btn btn-outline btn-sm" data-edit="${J4.esc(a.id)}">编辑</button>
           <button type="button" class="btn btn-ghost btn-sm" data-del="${J4.esc(a.id)}"
-                  ${a.defaultAddress ? 'disabled title="默认地址不可直接删除，请先将其他地址设为默认"' : ''}>删除</button>
+                  ${a.defaultAddress ? 'disabled' : ''}>删除</button>
         </div>
-        ${a.defaultAddress ? '<div class="addr-lock">默认地址不可直接删除；如需删除，请先把其他地址设为默认。</div>' : ''}
       </div>`).join('');
   }
 
@@ -51,8 +50,8 @@ function renderList() {
   addBtn.disabled = full;
   addBtn.textContent = full ? `已达上限 ${state.maxCount} 个` : '新增收货地址';
   $('#addrHint').innerHTML = full
-    ? `已达上限 ${state.maxCount} 个地址，需先删除一个才能新增。默认地址不能直接删除，删除前须先把其他地址设为默认。`
-    : `最多保存 ${state.maxCount} 个地址（当前 ${state.items.length} 个）。默认地址不能直接删除，删除前须先把其他地址设为默认；最后一个地址不能删除。`;
+    ? `已达上限 ${state.maxCount} 个地址`
+    : `最多保存 ${state.maxCount} 个地址（当前 ${state.items.length} 个）`;
 }
 
 async function loadAddresses() {

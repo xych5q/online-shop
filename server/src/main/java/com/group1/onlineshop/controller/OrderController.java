@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,6 +21,7 @@ import java.util.Map;
  * POST /api/orders              从购物车勾选多件下单（O0，整单校验同事务扣减，US-26）
  * GET  /api/orders/my?page=     我的订单/历史（每页 10、下单时间倒序、已取消置灰，P5/G4）
  * POST /api/orders/{id}/cancel  买家取消（仅前三态，不填原因，US-22/G2）
+ * PUT  /api/orders/{id}/shipping-address 发货前补填/修改收货地址（D5-2）
  * </pre>
  *
  * <p>鉴权：买家 token 从请求头 {@code X-Token} 取（兼容 {@code Authorization: Bearer}），
@@ -76,6 +78,17 @@ public class OrderController {
     @PostMapping("/api/orders/{id}/confirm-receipt")
     public Map<String, Object> confirmReceipt(HttpServletRequest request, @PathVariable long id) {
         return orderService.confirmReceipt(token(request), id);
+    }
+
+    /**
+     * 迭代 5 D5-2：发货前补填/修改收货地址。
+     * 入参支持 {addressId} 或直接地址字段 {receiver,phone,province,city,detail}，
+     * 亦兼容 ACP 单字段 {recipient,phone,address}；只改订单快照，不改地址簿。
+     */
+    @PutMapping("/api/orders/{id}/shipping-address")
+    public Map<String, Object> updateShippingAddress(HttpServletRequest request, @PathVariable long id,
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        return orderService.updateShippingAddress(token(request), id, body);
     }
 
     private String token(HttpServletRequest request) {

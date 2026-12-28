@@ -222,6 +222,21 @@ class CatalogApiTest {
                 .andExpect(jsonPath("$.error").value("用户名已被注册"));
     }
 
+    /** 迭代 5 D5-1：手机号成为身份锚后，同一手机号不可注册第二个账号。 */
+    @Test
+    void 同一手机号不可重复注册() throws Exception {
+        mockMvc.perform(post("/api/buyers/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"buyer_phone_1\",\"password\":\"pass1234\",\"phone\":\"13800000099\",\"phoneConfirm\":\"13800000099\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/buyers/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"buyer_phone_2\",\"password\":\"pass1234\",\"phone\":\"13800000099\",\"phoneConfirm\":\"13800000099\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("该手机号已注册"));
+    }
+
     /** 用例：两态口径（L3-1）——只有「在售」进买家列表；手动下架与售罄自动下架都不展示、不计 total。 */
     @Test
     void 下架商品不进列表也不计总数() throws Exception {

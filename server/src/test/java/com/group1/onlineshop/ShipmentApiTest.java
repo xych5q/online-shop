@@ -89,6 +89,11 @@ class ShipmentApiTest {
         order.setTotalAmount(new BigDecimal("100.00"));
         order.setStatus(Order.Status.SHIPPING);
         order.setCreatedAt(LocalDateTime.of(2026, 12, 14, 10, 0));
+        order.setReceiverName("物流买家");
+        order.setReceiverPhone("13800000001");
+        order.setReceiverProvince("浙江省");
+        order.setReceiverCity("杭州市");
+        order.setReceiverDetail("测试地址 1 号");
         orderId = orderRepository.save(order).getId();
     }
 

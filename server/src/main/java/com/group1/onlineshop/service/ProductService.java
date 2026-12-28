@@ -8,6 +8,7 @@ import com.group1.onlineshop.entity.Product;
 import com.group1.onlineshop.entity.ProductImage;
 import com.group1.onlineshop.entity.StockLog;
 import com.group1.onlineshop.exception.BizException;
+import com.group1.onlineshop.exception.StockNotEnoughException;
 import com.group1.onlineshop.repository.CategoryRepository;
 import com.group1.onlineshop.repository.ProductImageRepository;
 import com.group1.onlineshop.repository.ProductRepository;
@@ -29,6 +30,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -403,6 +405,133 @@ public class ProductService {
             product.setClosedAt(null);
             productRepository.save(product);
         }
+    }
+
+    /* ==================== 迭代 5 · L5-3 Agent+ 库存原子动作（W5-2 契约） ==================== */
+
+    /**
+     * Agent+ 批量原子扣减（W5-2 complete 调用，2026-12-24 契约确认）。
+     *
+     * <p>口径（设计文档 §5.5）：单一 {@code product.stock} 直扣，不用预占；多商品部分缺货
+     * <b>整体失败</b>，不部分扣减；库存不足/商品不存在抛 {@link StockNotEnoughException}
+     * （携带原始 lineIndex、productId、available、requested），由 W5-2 在事务边界外映射为
+     * {@code AgentException}（409 STOCK_NOT_ENOUGH / 404 PRODUCT_NOT_FOUND）。
+     *
+     * <p>并发与顺序：内部按 {@code productId} 升序逐个悲观锁（防死锁），先全部加锁校验再统一修改；
+     * 入参 lines 顺序 = {@code line_items} 顺序，异常 lineIndex 始终是原始下标。
+     * 数量为 0/负直接 {@link BizException}（W5-2 先行校验，服务层二次防御）。
+     *
+     * <p>事务边界：{@code MANDATORY}，由 W5-2 的 @Transactional 统一提交/回滚；
+     * 失败时不修改库存、不写流水。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deductForAgent(List<StockLine> lines) {
+        TreeMap<Long, Integer> totals = aggregateStockLines(lines);
+
+        // 1) 按 productId 升序加锁（防两笔订单交叉加锁死锁）
+        Map<Long, Product> locked = new LinkedHashMap<>();
+        for (Map.Entry<Long, Integer> entry : totals.entrySet()) {
+            long productId = entry.getKey();
+            Product product = productRepository.lockById(productId)
+                    .orElseThrow(() -> StockNotEnoughException.productNotFound(
+                            firstIndex(lines, productId), productId, entry.getValue()));
+            locked.put(productId, product);
+        }
+
+        // 2) 全部校验后才修改：任一行不可售/库存不足整体失败，不部分扣减
+        for (Map.Entry<Long, Integer> entry : totals.entrySet()) {
+            long productId = entry.getKey();
+            int quantity = entry.getValue();
+            Product product = locked.get(productId);
+            int available = product.getStock() == null ? 0 : product.getStock();
+            if (product.getStatus() != Product.Status.ON_SALE || available < quantity) {
+                throw StockNotEnoughException.stockNotEnough(
+                        firstIndex(lines, productId), productId, available, quantity);
+            }
+        }
+
+        // 3) 统一扣减 + 写流水 + 归零自动下架
+        for (Map.Entry<Long, Integer> entry : totals.entrySet()) {
+            long productId = entry.getKey();
+            int quantity = entry.getValue();
+            Product product = locked.get(productId);
+            int before = product.getStock() == null ? 0 : product.getStock();
+            int after = before - quantity;
+            product.setStock(after);
+            if (after == 0) {
+                product.setStatus(Product.Status.OFF_SHELF);
+                product.setOffShelfReason("SOLD_OUT");
+                product.setClosedAt(LocalDateTime.now());
+            }
+            productRepository.save(product);
+            writeStockLog(product.getId(), before, after, -quantity, "成交扣减", "SYSTEM");
+        }
+    }
+
+    /**
+     * Agent+ 批量原子回补（L5-3 契约备用入口；当前 W5-2 取消/24h 超时走
+     * {@code OrderService.cancelOrder} 的 {@code restoreStock + refreshSaleStatusAfterRestore}，
+     * 不要与本方法双回补）。
+     *
+     * <p>规则：按 productId 升序加锁回补并写「取消回补」流水；全部回补完成后对涉及商品去重，
+     * 每个调用一次 {@link #refreshSaleStatusAfterRestore(long)}（G7：只恢复售罄自动下架，
+     * 手动下架不恢复）。{@code MANDATORY}，事务归调用方。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreForAgent(List<StockLine> lines) {
+        TreeMap<Long, Integer> totals = aggregateStockLines(lines);
+
+        Map<Long, Product> locked = new LinkedHashMap<>();
+        for (Map.Entry<Long, Integer> entry : totals.entrySet()) {
+            long productId = entry.getKey();
+            Product product = productRepository.lockById(productId)
+                    .orElseThrow(() -> new BizException("商品不存在", 404));
+            locked.put(productId, product);
+        }
+
+        for (Map.Entry<Long, Integer> entry : totals.entrySet()) {
+            long productId = entry.getKey();
+            int quantity = entry.getValue();
+            Product product = locked.get(productId);
+            int before = product.getStock() == null ? 0 : product.getStock();
+            int after = before + quantity;
+            product.setStock(after);
+            productRepository.save(product);
+            writeStockLog(product.getId(), before, after, quantity, "取消回补", "SYSTEM");
+        }
+        // G7：全部回补完成后按商品去重统一判断一次是否恢复在售
+        for (Long productId : totals.keySet()) {
+            refreshSaleStatusAfterRestore(productId);
+        }
+    }
+
+    /** 按 productId 聚合数量（TreeMap 保证升序）；数量/明细非法抛 BizException */
+    private TreeMap<Long, Integer> aggregateStockLines(List<StockLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            throw new BizException("库存明细不能为空");
+        }
+        TreeMap<Long, Integer> totals = new TreeMap<>();
+        for (StockLine line : lines) {
+            if (line == null) {
+                throw new BizException("库存明细不能为空");
+            }
+            if (line.quantity() <= 0) {
+                throw new BizException("数量必须大于 0");
+            }
+            totals.merge(line.productId(), line.quantity(), Integer::sum);
+        }
+        return totals;
+    }
+
+    /** 原始 line_items 下标（同一 productId 多行时取首次出现，异常 param 指向该行） */
+    private int firstIndex(List<StockLine> lines, long productId) {
+        for (int i = 0; i < lines.size(); i++) {
+            StockLine line = lines.get(i);
+            if (line != null && line.productId() == productId) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     /** 库存流水落库（成交扣减 / 取消回补共用；reason 与 operator 由调用场景决定） */
