@@ -2,12 +2,12 @@
 # 云端构建 Docker 镜像（本机没有 Docker 时的验收入口）
 #
 # 触发：
-#   ① 推送 v* 标签时自动跑（例如 tag v0.4-iter4）
+#   ① 推送 v* 标签时自动跑（例如 tag v0.5-iter5）
 #   ②  Actions 页面手动点 "Run workflow"（可自定义镜像 tag）
 #
 # 产出：
 #   - 镜像推送到 GitHub 容器仓库 ghcr.io/xych5q/online-shop:<版本>
-#   - 在同一个容器实例上跑 test-cases/api-smoke-iter4.sh（迭代 4：收货地址、支付、配送、售后、确认收货五条链路）作为部署验证
+#   - 在同一个容器实例上跑本迭代冒烟脚本（一个迭代一个新脚本；迭代 5 为 test-cases/api-smoke-agent-iter5.sh，覆盖发现文档、鉴权横切、Cart 四端点、chat 参数与降级）作为部署验证
 #   - docker save 出的 tar 作为 Release 附件，可直接下载当验收材料
 #
 # 迭代 3（J3-0）：数据库切 MySQL 后，单测不再有 H2 内存库兜底，
@@ -19,7 +19,7 @@
 # 验收时怎么用：
 #   docker compose -f deploy/docker-compose.yml up -d
 #   # 或单独拉镜像（需自行提供 MySQL，见 deploy/部署手册.md）
-#   docker pull ghcr.io/xych5q/online-shop:0.4-iter4
+#   docker pull ghcr.io/xych5q/online-shop:0.5-iter5
 # ============================================================================
 
 name: Docker Image
@@ -101,7 +101,7 @@ jobs:
             ghcr.io/xych5q/online-shop:${{ steps.ver.outputs.tag }}
             ghcr.io/xych5q/online-shop:latest
 
-      - name: 起 MySQL 与应用容器并跑接口冒烟（迭代 4 五条链路）
+      - name: 起 MySQL 与应用容器并跑接口冒烟（迭代 5 Agent+）
         run: |
           set -eu
           docker network create shopnet
@@ -125,6 +125,7 @@ jobs:
             -e DB_URL="jdbc:mysql://shop-mysql:3306/onlineshop?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true" \
             -e DB_USER=root \
             -e DB_PASSWORD=root_pwd \
+            -e AGENT_API_KEY=g1-agent-ae48aabf37d76ce596ba06ad \
             ghcr.io/xych5q/online-shop:${{ steps.ver.outputs.tag }}
 
           for i in $(seq 1 60); do
@@ -133,7 +134,7 @@ jobs:
             sleep 2
           done
           docker logs --tail 50 shop || true
-          BASE=http://localhost:8080 bash test-cases/api-smoke-iter4.sh
+          BASE=http://localhost:8080 KEY=g1-agent-ae48aabf37d76ce596ba06ad bash test-cases/api-smoke-agent-iter5.sh
 
       - name: 导出镜像 tar
         run: |
@@ -148,25 +149,20 @@ jobs:
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           cp server/target/online-shop.jar "dist/online-shop-${TAG}.jar" || echo "未找到 jar，跳过"
-          # 按迭代从新到旧挑演示录屏：优先本迭代录屏，旧录屏仅作兜底，避免打 tag 时缺附件
-          if [ -f "docs/slides/迭代四演示录屏.mp4" ]; then
-            cp "docs/slides/迭代四演示录屏.mp4" "dist/online-shop-demo-${TAG}.mp4"
-          elif [ -f "docs/slides/迭代三演示-压缩版.mp4" ]; then
-            cp "docs/slides/迭代三演示-压缩版.mp4" "dist/online-shop-demo-${TAG}.mp4"
-          elif [ -f "docs/slides/迭代二演示-1600p.mp4" ]; then
-            cp "docs/slides/迭代二演示-1600p.mp4" "dist/online-shop-demo-${TAG}.mp4"
+          # 一个迭代一个新录屏；只附加本迭代录屏，不用旧迭代录屏冒充
+          if [ -f "docs/slides/迭代五演示录屏.mp4" ]; then
+            cp "docs/slides/迭代五演示录屏.mp4" "dist/online-shop-demo-${TAG}.mp4"
           else
-            cp "docs/design/screenshots/演示录屏.mp4" "dist/online-shop-demo-${TAG}.mp4" || echo "未找到录屏，跳过"
+            echo "未找到本迭代演示录屏，跳过（录屏补齐后重跑本流程即可附加）"
           fi
           ls -lh dist
 
-      - name: 挂到 Release（标签触发时）
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: 挂到 Release（标签触发或手动触发指定版本）
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes \
-            dist/* || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+          TAG="${{ steps.ver.outputs.tag }}"
+          gh release upload "v${TAG}" dist/* --clobber || \
+            gh release create "v${TAG}" --title "v${TAG}" --generate-notes dist/*
