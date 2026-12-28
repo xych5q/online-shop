@@ -1,4 +1,174 @@
 {
   "category": "customization",
-  "entries": []
+  "entries": [
+    {
+      "id": "CUS-01",
+      "category": "customization",
+      "keywords": [
+        "刻字",
+        "定制",
+        "印字",
+        "刻名字"
+      ],
+      "question": "陶瓷马克杯能刻字吗？",
+      "answer": "陶瓷马克杯 350ml（定制刻字）支持刻字，免费刻 8 字以内；定制订单工期增加 3 天，并需回 Web 端下单。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-02",
+      "category": "customization",
+      "keywords": [
+        "几个字",
+        "多少字",
+        "字数",
+        "最多刻"
+      ],
+      "question": "定制马克杯最多能刻几个字？",
+      "answer": "最多刻 8 个字（8 字以内）。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-03",
+      "category": "customization",
+      "keywords": [
+        "刻字费",
+        "刻字要加钱",
+        "刻字收费",
+        "刻字免费"
+      ],
+      "question": "刻字要加钱吗？",
+      "answer": "不另外收费，陶瓷马克杯支持免费刻字 8 字以内。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-04",
+      "category": "customization",
+      "keywords": [
+        "工期",
+        "多久发货",
+        "等几天",
+        "加几天",
+        "几天"
+      ],
+      "question": "定制刻字要多等几天？",
+      "answer": "定制订单工期增加 3 天；更具体的发货日期资料未说明，无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-05",
+      "category": "customization",
+      "keywords": [
+        "定制下单",
+        "直接下单",
+        "智能体下单",
+        "定制商品怎么买",
+        "能在这里下单"
+      ],
+      "question": "定制马克杯能直接在这里下单吗？",
+      "answer": "不能通过智能体/ACP 直接下单；定制商品需回 Web 端下单，智能体可以介绍并引导回 Web。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-06",
+      "category": "customization",
+      "keywords": [
+        "保温杯刻字",
+        "保温杯能刻字",
+        "保温杯可以刻字",
+        "保温杯定制",
+        "保温杯能定制"
+      ],
+      "question": "保温杯支持刻字或定制吗？",
+      "answer": "现有资料未说明保温杯支持刻字或定制，无法确认；目前明确支持刻字的是陶瓷马克杯 350ml（8 字以内，工期加 3 天）。",
+      "products": [
+        "P-8",
+        "P-9",
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-07",
+      "category": "customization",
+      "keywords": [
+        "印图案",
+        "印花",
+        "改颜色",
+        "改色",
+        "其他定制"
+      ],
+      "question": "陶瓷马克杯除了刻字还能印图案或改颜色吗？",
+      "answer": "资料只说明陶瓷马克杯支持刻字（8 字以内，工期加 3 天），没有提到印图案、改颜色或其他定制方式，无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-08",
+      "category": "customization",
+      "keywords": [
+        "logo",
+        "公司标志",
+        "商标"
+      ],
+      "question": "能刻公司 logo 吗？",
+      "answer": "资料只说明支持刻字（8 字以内）；能否制作 logo 图案没有说明，无法确认。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-09",
+      "category": "customization",
+      "keywords": [
+        "定制价格",
+        "定制款价格",
+        "刻字价格",
+        "马克杯多少钱"
+      ],
+      "question": "定制陶瓷马克杯多少钱？",
+      "answer": "陶瓷马克杯 350ml（定制刻字）当前价格为 39 元，刻字免费，工期增加 3 天；价格以商品页或 feed 实时展示为准。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-10",
+      "category": "customization",
+      "keywords": [
+        "定制规格",
+        "陶瓷马克杯",
+        "350ml"
+      ],
+      "question": "定制马克杯的规格是什么？",
+      "answer": "陶瓷马克杯 350ml（定制刻字）：材质陶瓷、容量 350ml，支持免费刻字 8 字以内，定制工期增加 3 天，需回 Web 端下单。",
+      "products": [
+        "P-10"
+      ]
+    },
+    {
+      "id": "CUS-11",
+      "category": "customization",
+      "keywords": [
+        "刻生日",
+        "刻什么内容",
+        "字符范围",
+        "能刻名字吗"
+      ],
+      "question": "可以刻名字或生日吗？有字符范围吗？",
+      "answer": "支持刻字，最多 8 个字；资料未说明可刻字符范围或特殊内容限制，无法确认，具体可回 Web 端咨询商家。",
+      "products": [
+        "P-10"
+      ]
+    }
+  ]
 }
