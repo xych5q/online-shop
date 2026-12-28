@@ -1,0 +1,46 @@
+# ============================================================================
+# 在线购物系统 · 常开云服务器部署（迭代 5 验收实际采用）
+# 用途：内地云服务器免备案、零域名成本的固定公网地址部署
+# 组成：MySQL 8.0（容器）+ Caddy（host 网络，80 HTTP 直反代，443 自签 HTTPS 备用）
+#       应用以 GitHub Release 的 app.jar 由 systemd 直接运行（避免 GHCR 大镜像拉取超时）
+# 端口：对外 80 / 443；MySQL 仅绑 127.0.0.1，应用仅绑 127.0.0.1:8080
+# ============================================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: shop-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_DATABASE: onlineshop
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+      - --max-connections=50
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3306:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: shop-caddy
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./Caddyfile.selfsigned:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+
+volumes:
+  mysql_data:
